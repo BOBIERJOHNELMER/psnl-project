@@ -5,7 +5,7 @@ const LIVE = 'psnl/live.json';
 function cors(res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, x-psnl-password');
 }
 
 async function readLive() {
@@ -41,14 +41,14 @@ export default async function handler(req, res) {
   if (typeof body === 'string') {
     try { body = JSON.parse(body); } catch { body = {}; }
   }
-  const password = String(body?.password || '');
+  const password = String(req.headers['x-psnl-password'] || String(req.headers.authorization || '').replace(/^Bearer\s+/i, '') || body?.password || '').trim();
   const pathname = String(body?.pathname || '');
   const contentType = String(body?.contentType || 'application/octet-stream');
-  if (!pathname.startsWith('psnl/hero/') && !pathname.startsWith('psnl/file/')) {
+  if (!pathname.startsWith('psnl/hero/') && !pathname.startsWith('psnl/file/') && !pathname.startsWith('psnl/photo/')) {
     return res.status(400).json({ ok: false, error: 'Invalid upload path' });
   }
   const existing = await readLive();
-  const needed = existing?.password || password;
+  const needed = String(existing?.password || password || '').trim();
   if (!password || password !== needed) return res.status(401).json({ ok: false, error: 'Wrong password' });
   const types = [contentType, 'application/octet-stream', 'application/pdf', 'video/*', 'image/*', 'audio/*'];
   try {
@@ -67,7 +67,6 @@ export default async function handler(req, res) {
       addRandomSuffix: false,
       allowedContentTypes: types,
       contentType,
-      contentDisposition: 'inline',
       maximumSizeInBytes: 150 * 1024 * 1024
     });
     return res.status(200).json({

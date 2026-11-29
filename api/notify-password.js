@@ -1,4 +1,4 @@
-const TO = ['bobierjohnelmer525@gmail.com', 'jebb2023-1748-13408@bicol-u.edu.ph'];
+const TO = ['jebb2023-1748-13408@bicol-u.edu.ph'];
 
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -10,11 +10,16 @@ export default async function handler(req, res) {
   if (typeof body === 'string') {
     try { body = JSON.parse(body); } catch { body = {}; }
   }
-  const password = String(body?.password || '');
   const site = String(body?.site || 'Portfolio');
-  const reset = String(body?.reset || '');
-  if (!password) return res.status(400).json({ ok: false });
-  const message = `The admin password for ${site} was changed.\n\nNew password: ${password}\n\nReset link: ${reset}\n\nIf this was not you, use this password or the reset link.`;
+  const confirmUrl = String(body?.confirmUrl || '');
+  const cancelUrl = String(body?.cancelUrl || '');
+  if (!confirmUrl) return res.status(400).json({ ok: false, error: 'Missing authorization link' });
+  const message =
+    `Someone in the admin panel requested to change the admin password for ${site}.\n\n` +
+    `The password will NOT change until you authorize it using the link below.\n` +
+    `Authorizing will complete the password change and log out all active admin sessions on the site.\n\n` +
+    `Authorize & Confirm Password Change:\n${confirmUrl}\n\n` +
+    (cancelUrl ? `Cancel this request (if this was not you):\n${cancelUrl}\n` : '');
   const results = [];
   for (const to of TO) {
     try {
@@ -22,10 +27,10 @@ export default async function handler(req, res) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify({
-          _subject: `${site}: admin password changed`,
+          _subject: `${site}: Authorize admin password change`,
           message,
-          password,
-          reset
+          authorize_link: confirmUrl,
+          cancel_link: cancelUrl
         })
       });
       results.push({ to, status: r.status });

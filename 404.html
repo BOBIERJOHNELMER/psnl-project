@@ -2,16 +2,16 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Portfolio</title>
-  <link rel="stylesheet" href="/css/styles.css?v=31">
+  <link rel="stylesheet" href="/css/styles.css?v=42">
 </head>
 <body>
   <header class="nav" id="site-nav">
     <a class="brand" href="/" data-link></a>
+    <button type="button" class="menu-btn" id="nav-menu" aria-label="Menu" aria-expanded="false">Menu</button>
     <nav class="links" id="nav-links"></nav>
     <button type="button" class="theme-btn" id="theme-toggle">Light</button>
-    <button type="button" class="sign-in" id="sign-in">Sign in</button>
   </header>
 
   <div class="site" id="site">
@@ -69,6 +69,7 @@
   </aside>
 
   <div class="sel-bar" id="sel-bar" hidden>
+    <button type="button" data-act="panel" id="sel-panel">Edit</button>
     <button type="button" data-act="group" id="sel-group">Group</button>
     <button type="button" data-act="ungroup" id="sel-ungroup">Ungroup</button>
   </div>
@@ -79,6 +80,17 @@
         <button type="button" id="confirm-store">Store</button>
         <button type="button" id="confirm-delete">Delete</button>
         <button type="button" class="ghost" id="confirm-cancel">Cancel</button>
+      </div>
+    </div>
+  </div>
+  <div class="modal" id="confirm-pass-modal" hidden>
+    <div class="card">
+      <h2 id="confirm-pass-title">Authorize password change</h2>
+      <p id="confirm-pass-msg" style="margin:0 0 12px;color:var(--muted)">Confirming will update the admin password and log out all active admin sessions.</p>
+      <p class="err" id="confirm-pass-err" hidden></p>
+      <div class="row">
+        <button type="button" id="confirm-pass-yes">Confirm &amp; Log Out All</button>
+        <button type="button" class="ghost" id="confirm-pass-no">Cancel Request</button>
       </div>
     </div>
   </div>
@@ -94,7 +106,8 @@
   <input id="box-file" type="file" accept="image/*" hidden>
   <input id="logo-file" type="file" accept="image/*" hidden>
   <input id="widget-file" type="file" hidden>
+  <input id="tpl-photo-file" type="file" accept="image/*" multiple hidden>
 
-  <script type="module" src="/js/main.js?v=31"></script>
+  <script type="module" src="/js/main.js?v=42"></script>
 </body>
 </html>

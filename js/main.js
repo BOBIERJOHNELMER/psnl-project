@@ -14,6 +14,23 @@ const heroUrls = new Map();
 const $ = id => document.getElementById(id);
 const isAdmin = () => sessionStorage.getItem('admin') === '1';
 const isEditing = () => isAdmin() && sessionStorage.getItem('preview') !== '1';
+export function forceAdminLogout() {
+  if (!isAdmin()) return false;
+  sessionStorage.removeItem('admin');
+  sessionStorage.removeItem('adminKey');
+  sessionStorage.removeItem('adminVersion');
+  sessionStorage.removeItem('preview');
+  return true;
+}
+function sessionStale(live) {
+  if (!isAdmin() || !live) return false;
+  const liveVer = Number(live.authVersion || 0);
+  const myVer = Number(sessionStorage.getItem('adminVersion') || 0);
+  if (liveVer !== myVer) return true;
+  const livePass = String(live.password || '').trim();
+  const myPass = String(sessionStorage.getItem('adminKey') || '').trim();
+  return !!(livePass && myPass && livePass !== myPass);
+}
 export const isTile = i => i.type === 'box' || i.type === 'button' || i.type === 'shape';
 export const isSolid = i => i && (i.type === 'box' || i.type === 'button' || i.type === 'file' || i.type === 'shape');
 export const isCanvas = i => isSolid(i) || i?.type === 'text';
@@ -25,6 +42,58 @@ export function overlap(a, b) {
   if (a.group && a.group === b.group) return false;
   return a.x < b.x + (b.w || 0) + GAP && b.x < a.x + (a.w || 0) + GAP &&
     a.y < b.y + (b.h || 0) + GAP && b.y < a.y + (a.h || 0) + GAP;
+}
+
+export function packOf(item, items) {
+  if (!item) return [];
+  if (!item.group) return [item];
+  return items.filter(i => i.group === item.group);
+}
+
+export function shiftItems(items, dx, dy) {
+  items.forEach(i => {
+    i.x = (Number(i.x) || 0) + dx;
+    i.y = Math.max(0, (Number(i.y) || 0) + dy);
+  });
+}
+
+function escapeVector(item, blockers) {
+  let best = { dx: 0, dy: (Number(item.h) || 12) + GAP };
+  let score = Infinity;
+  for (const b of blockers) {
+    const opts = [
+      { dx: b.x + (b.w || 0) + GAP - item.x, dy: 0 },
+      { dx: b.x - (item.w || 0) - GAP - item.x, dy: 0 },
+      { dx: 0, dy: b.y + (b.h || 0) + GAP - item.y },
+      { dx: 0, dy: b.y - (item.h || 0) - GAP - item.y }
+    ];
+    for (const o of opts) {
+      const s = Math.abs(o.dx) + Math.abs(o.dy);
+      if (s < score) {
+        score = s;
+        best = o;
+      }
+    }
+  }
+  return best;
+}
+
+export function pushHits(movers, items, movingIds) {
+  const solids = movers.filter(isSolid);
+  if (!solids.length) return [];
+  const moved = [];
+  for (let n = 0; n < 12; n++) {
+    const hits = items.filter(o => isSolid(o) && !movingIds.has(o.id) && solids.some(m => overlap(m, o)));
+    if (!hits.length) break;
+    for (const hit of hits) {
+      const pack = packOf(hit, items);
+      const d = escapeVector(hit, solids.filter(m => overlap(m, hit)));
+      if (!d.dx && !d.dy) d.dy = (Number(hit.h) || 12) + GAP;
+      shiftItems(pack, d.dx, d.dy);
+      pack.forEach(i => moved.push(i));
+    }
+  }
+  return moved;
 }
 
 export function findSpot(item, items) {
@@ -119,6 +188,7 @@ export async function load() {
     const r = await fetch('/api/content', { cache: 'no-store' });
     if (r.ok) published = await r.json();
   } catch {}
+  if (sessionStale(published)) forceAdminLogout();
   if (!published?.pages) {
     try {
       published = await fetch('data/content.json', { cache: 'no-store' }).then(r => r.json());
@@ -153,9 +223,10 @@ export async function load() {
   if (published?.media && !localDraft) await hydrateMedia(published.media);
   if (data) delete data.media;
   migrateHeroes(data);
-  if (!data.store) data.store = { items: [], pages: [] };
+  if (!data.store) data.store = { items: [], pages: [], photos: [] };
   if (!data.store.items) data.store.items = [];
   if (!data.store.pages) data.store.pages = [];
+  if (!data.store.photos) data.store.photos = [];
   if (!data.brand) data.brand = { mode: 'name', logo: '', links: 'left' };
   if (data.brand.mode !== 'logo') data.brand.mode = 'name';
   if (!['left', 'center', 'right'].includes(data.brand.links)) data.brand.links = 'left';
@@ -171,9 +242,6 @@ export async function load() {
     });
     data.layout = 2;
   }
-  Object.values(data.pages).forEach(p => {
-    (p.items || []).forEach(i => { if (isSolid(i)) findSpot(i, p.items || []); });
-  });
 }
 
 export function getHeroes() {
@@ -262,12 +330,26 @@ function mediaExt(file, kind) {
   return 'bin';
 }
 
+function authPassword() {
+  return String(sessionStorage.getItem('adminKey') || data?.password || '').trim();
+}
+
+function authHeaders(extra) {
+  const pass = authPassword();
+  return {
+    'Content-Type': 'application/json',
+    Authorization: pass ? 'Bearer ' + pass : '',
+    'x-psnl-password': pass,
+    ...extra
+  };
+}
+
 async function uploadLiveFile(pathname, file, password) {
   const tokenRes = await fetch('/api/upload', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: authHeaders(),
     body: JSON.stringify({
-      password,
+      password: password || authPassword(),
       pathname,
       contentType: file.type || 'application/octet-stream'
     })
@@ -294,14 +376,23 @@ async function collectMedia() {
 }
 
 async function publishHostedFiles(payload) {
-  const password = data.password;
+  const password = authPassword();
   for (const h of payload.heroes || []) {
     if (h.src && /^https?:\/\//.test(h.src)) continue;
-    const key = heroMediaKey(h);
-    const file = key
-      ? await getMedia(key).catch(() => null) || (key === 'hero' ? await getHeroFile().catch(() => null) : null)
-      : null;
-    if (!file) continue;
+    let file = null;
+    if (typeof h.src === 'string' && h.src.startsWith('data:')) {
+      try { file = dataUrlToFile(h.src, h.id + '.jpg'); } catch { file = null; }
+    }
+    if (!file) {
+      const key = heroMediaKey(h);
+      file = key
+        ? await getMedia(key).catch(() => null) || (key === 'hero' ? await getHeroFile().catch(() => null) : null)
+        : null;
+    }
+    if (!file) {
+      if (typeof h.src === 'string' && h.src.startsWith('data:')) h.src = '';
+      continue;
+    }
     try {
       const pathname = `psnl/hero/${h.id}.${mediaExt(file, h.type)}`;
       const url = await uploadLiveFile(pathname, file, password);
@@ -309,22 +400,51 @@ async function publishHostedFiles(payload) {
       h.src = url;
       const live = (data.heroes || []).find(x => x.id === h.id);
       if (live) live.src = url;
-    } catch {}
+    } catch {
+      if (typeof h.src === 'string' && h.src.startsWith('data:')) h.src = '';
+    }
   }
   for (const page of Object.values(payload.pages || {})) {
     for (const item of page.items || []) {
-      if (item.type !== 'file' || !item.fileId) continue;
-      if (item.fileUrl && /^https?:\/\//.test(item.fileUrl)) continue;
-      const file = await getMedia(item.fileId).catch(() => null);
-      if (!file) continue;
-      try {
-        const pathname = `psnl/file/${item.id}.${mediaExt(file)}`;
-        const url = await uploadLiveFile(pathname, file, password);
-        if (!url) continue;
-        item.fileUrl = url;
-        const live = findItemById(item.id);
-        if (live) live.fileUrl = url;
-      } catch {}
+      if (item.type === 'file' && item.fileId && !(item.fileUrl && /^https?:\/\//.test(item.fileUrl))) {
+        const file = await getMedia(item.fileId).catch(() => null);
+        if (file) {
+          try {
+            const pathname = `psnl/file/${item.id}.${mediaExt(file)}`;
+            const url = await uploadLiveFile(pathname, file, password);
+            if (url) {
+              item.fileUrl = url;
+              const live = findItemById(item.id);
+              if (live) live.fileUrl = url;
+            }
+          } catch {}
+        }
+      }
+      if ((item.type === 'box' || item.type === 'shape') && typeof item.photo === 'string' && item.photo.startsWith('data:')) {
+        try {
+          const file = dataUrlToFile(item.photo, item.id + '.jpg');
+          const url = await uploadLiveFile(`psnl/photo/${item.id}.jpg`, file, password);
+          if (url) {
+            item.photo = url;
+            const live = findItemById(item.id);
+            if (live) live.photo = url;
+          } else item.photo = '';
+        } catch {
+          item.photo = '';
+        }
+      }
+    }
+  }
+  if (payload.brand?.logo && String(payload.brand.logo).startsWith('data:')) {
+    try {
+      const file = dataUrlToFile(payload.brand.logo, 'logo.png');
+      const url = await uploadLiveFile('psnl/photo/logo.png', file, password);
+      if (url) {
+        payload.brand.logo = url;
+        if (data.brand) data.brand.logo = url;
+      } else payload.brand.logo = '';
+    } catch {
+      payload.brand.logo = '';
     }
   }
 }
@@ -333,24 +453,34 @@ export async function publishLive() {
   saveLocal();
   const payload = JSON.parse(JSON.stringify(data));
   delete payload.media;
+  payload.password = authPassword() || payload.password;
+  if (payload.store?.photos) {
+    payload.store.photos = payload.store.photos.map(p => ({ id: p.id, name: p.name, mediaId: p.mediaId }));
+  }
   await publishHostedFiles(payload);
-  let body = JSON.stringify({ password: data.password, data: payload });
-  if (body.length > 4000000) {
-    Object.values(payload.pages || {}).forEach(p => {
-      (p.items || []).forEach(i => {
-        if (typeof i.photo === 'string' && i.photo.length > 200000) i.photo = '';
-      });
+  Object.values(payload.pages || {}).forEach(p => {
+    (p.items || []).forEach(i => {
+      if (typeof i.photo === 'string' && i.photo.startsWith('data:')) i.photo = '';
     });
-    body = JSON.stringify({ password: data.password, data: payload });
+  });
+  (payload.heroes || []).forEach(h => {
+    if (typeof h.src === 'string' && h.src.startsWith('data:')) h.src = '';
+  });
+  let body = JSON.stringify({ password: authPassword(), data: payload });
+  if (body.length > 3500000) {
+    Object.values(payload.pages || {}).forEach(p => {
+      (p.items || []).forEach(i => { if (typeof i.photo === 'string' && i.photo.length > 20000) i.photo = ''; });
+    });
+    body = JSON.stringify({ password: authPassword(), data: payload });
   }
   const r = await fetch('/api/content', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: authHeaders(),
     body
   });
   const out = await r.json().catch(() => ({}));
   if (!r.ok || !out.ok) {
-    const err = new Error(out.error || 'Publish failed');
+    const err = new Error(out.error || (r.status === 413 ? 'Too large to publish' : 'Publish failed'));
     err.status = r.status;
     throw err;
   }
@@ -401,11 +531,33 @@ async function nav() {
     const label = (n.label && String(n.label).trim()) || 'Link';
     return `<a href="${esc(href)}" data-link data-nav="${i}">${esc(label)}</a>`;
   }).join('');
-  $('sign-in').hidden = isAdmin();
-  $('sign-in').textContent = 'Sign in';
-  const themeBtn = $('theme-toggle');
-  if (themeBtn) themeBtn.textContent = currentTheme() === 'light' ? 'Dark' : 'Light';
   applyTheme();
+  const menuBtn = $('nav-menu');
+  if (menuBtn && !menuBtn.dataset.bound) {
+    menuBtn.dataset.bound = '1';
+    menuBtn.onclick = e => {
+      e.preventDefault();
+      e.stopPropagation();
+      const bar = $('site-nav');
+      const open = !bar.classList.contains('menu-open');
+      bar.classList.toggle('menu-open', open);
+      menuBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    };
+  }
+  const themeBtn = $('theme-toggle');
+  if (themeBtn) {
+    themeBtn.onclick = e => {
+      e.preventDefault();
+      e.stopPropagation();
+      const next = currentTheme() === 'light' ? 'dark' : 'light';
+      sessionStorage.setItem('theme', next);
+      if (isAdmin()) {
+        data.theme = next;
+        saveLocal();
+      }
+      applyTheme();
+    };
+  }
   document.body.classList.toggle('is-owner', isAdmin());
   document.body.classList.toggle('is-admin', isEditing());
   $('admin-bar').hidden = !isAdmin();
@@ -422,16 +574,22 @@ async function nav() {
   }
 }
 
-function currentTheme() {
-  return sessionStorage.getItem('theme') || data?.theme || 'dark';
+export function currentTheme() {
+  const stored = sessionStorage.getItem('theme');
+  if (stored === 'light' || stored === 'dark') return stored;
+  return data?.theme === 'light' ? 'light' : 'dark';
 }
 
 export function applyTheme() {
   const light = currentTheme() === 'light';
-  document.documentElement.classList.toggle('theme-light', light);
+  const root = document.documentElement;
+  root.classList.toggle('theme-light', light);
+  root.classList.toggle('theme-dark', !light);
   document.body.classList.toggle('theme-light', light);
-  document.documentElement.classList.toggle('theme-dark', !light);
   document.body.classList.toggle('theme-dark', !light);
+  root.style.colorScheme = light ? 'light' : 'dark';
+  const themeBtn = $('theme-toggle');
+  if (themeBtn) themeBtn.textContent = light ? 'Dark' : 'Light';
 }
 
 export function contentBottom() {
@@ -564,13 +722,21 @@ async function hero() {
   document.body.classList.toggle('hero-on', !!show);
   wrap.hidden = !show;
   if (!show) {
+    wrap.querySelectorAll('video').forEach(v => { v.pause(); v.removeAttribute('src'); v.load?.(); });
     wrap.innerHTML = '';
-    pauseHero(true);
     return;
   }
-  const parts = [];
+  const seen = new Set();
+  const nodes = [];
   for (const h of all) {
+    seen.add(h.id);
     const src = await resolveSrc(h);
+    const playSrc = src || '';
+    let el = wrap.querySelector(`.hero[data-hero="${h.id}"]`);
+    const keepVideo = el
+      && el.dataset.playSrc === playSrc
+      && el.dataset.type === (h.type || 'image')
+      && (h.type !== 'video' || el.querySelector('video'));
     const tools = isEditing() ? `
       <button type="button" class="hero-move" data-hero-move="${esc(h.id)}">Move banner</button>
       <div class="hero-tools">
@@ -580,22 +746,39 @@ async function hero() {
         <button type="button" class="ghost" data-hero-del="${esc(h.id)}">Remove banner</button>
       </div>` : '';
     const layers = `<div class="hero-layers">${(h.layers || []).map(l => layerMarkup(l, h.id)).join('')}</div>`;
-    const media = src
-      ? (h.type === 'video'
-        ? `<video class="hero-media" muted autoplay playsinline webkit-playsinline preload="auto" crossorigin="anonymous" src="${esc(src)}"></video>`
-        : `<img class="hero-media" alt="" src="${esc(src)}">`)
-      : '';
-    parts.push(`<section class="hero" data-hero="${esc(h.id)}" data-src="${esc(h.src || '')}" data-type="${esc(h.type || 'image')}" style="top:${Number(h.y) || 0}vh;height:${Number(h.h) || HERO_H}vh">${tools}${media}${layers}</section>`);
+    el = el || document.createElement('section');
+    el.className = 'hero';
+    el.dataset.hero = h.id;
+    el.dataset.src = h.src || '';
+    el.dataset.type = h.type || 'image';
+    el.dataset.playSrc = playSrc;
+    el.style.top = `${Number(h.y) || 0}vh`;
+    el.style.height = `${Number(h.h) || HERO_H}vh`;
+    if (!keepVideo) {
+      const media = src
+        ? (h.type === 'video'
+          ? `<video class="hero-media" muted autoplay playsinline webkit-playsinline preload="auto" src="${esc(src)}"></video>`
+          : `<img class="hero-media" alt="" src="${esc(src)}">`)
+        : '';
+      el.innerHTML = `${tools}${media}${layers}`;
+      if (h.type === 'video' && src) playOrFreeze(el.querySelector('video'));
+    } else {
+      el.querySelectorAll('.hero-move, .hero-tools').forEach(n => n.remove());
+      if (tools) el.insertAdjacentHTML('afterbegin', tools);
+      const layerEl = el.querySelector('.hero-layers');
+      if (layerEl) layerEl.outerHTML = layers;
+      else el.insertAdjacentHTML('beforeend', layers);
+    }
+    nodes.push(el);
   }
-  wrap.innerHTML = parts.join('');
-  wrap.querySelectorAll('video').forEach(video => {
-    video.muted = true;
-    video.setAttribute('playsinline', '');
-    video.addEventListener('timeupdate', () => {
-      if (video.currentTime >= MAX_VIDEO) freezeVideo(video);
-    });
-    video.addEventListener('ended', () => freezeVideo(video));
-    playOrFreeze(video);
+  [...wrap.querySelectorAll('.hero')].forEach(el => {
+    if (!seen.has(el.dataset.hero)) {
+      el.querySelectorAll('video').forEach(v => v.pause());
+      el.remove();
+    }
+  });
+  nodes.forEach((el, i) => {
+    if (wrap.children[i] !== el) wrap.insertBefore(el, wrap.children[i] || null);
   });
 }
 
@@ -618,27 +801,51 @@ function freezeVideo(video) {
 }
 
 function playOrFreeze(video) {
-  if (!video) return;
-  const start = () => {
-    if (stayFrozen) {
-      freezeVideo(video);
-      return;
-    }
-    video.muted = true;
-    const run = video.play();
-    if (run && run.catch) run.catch(() => {});
-  };
+  if (!video || video.dataset.heroBound === '1') return;
+  video.dataset.heroBound = '1';
+  video.muted = true;
+  video.defaultMuted = true;
+  video.autoplay = true;
+  video.playsInline = true;
+  video.setAttribute('muted', '');
+  video.setAttribute('autoplay', '');
+  video.setAttribute('playsinline', '');
+  video.setAttribute('webkit-playsinline', '');
+  video.addEventListener('timeupdate', () => {
+    if (video.currentTime >= MAX_VIDEO) freezeVideo(video);
+  });
+  video.addEventListener('ended', () => freezeVideo(video));
   if (stayFrozen) {
     if (video.readyState >= 1) freezeVideo(video);
     else video.addEventListener('loadedmetadata', () => freezeVideo(video), { once: true });
     return;
   }
+  const start = () => {
+    if (stayFrozen) {
+      freezeVideo(video);
+      return;
+    }
+    if (!video.paused && video.currentTime > 0.05) return;
+    video.muted = true;
+    video.play().catch(() => {
+      const host = video.closest('.hero');
+      if (!host || host.querySelector('.hero-play')) return;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'hero-play';
+      btn.textContent = 'Play';
+      btn.onclick = e => {
+        e.preventDefault();
+        e.stopPropagation();
+        video.muted = true;
+        video.play().catch(() => {});
+        btn.remove();
+      };
+      host.appendChild(btn);
+    });
+  };
   if (video.readyState >= 2) start();
-  else {
-    video.addEventListener('canplay', start, { once: true });
-    video.addEventListener('loadeddata', start, { once: true });
-    try { video.load(); } catch {}
-  }
+  else video.addEventListener('canplay', start, { once: true });
 }
 
 async function items() {
@@ -687,7 +894,7 @@ function place(i) {
 }
 
 function itemStyle(i) {
-  return `left:${i.x}%;top:${i.y}vh;width:${i.w}%;height:${i.h}vh`;
+  return `left:${i.x}%;top:${i.y}vh;width:${i.w}%;height:${i.h}vh;order:${Math.round(Number(i.y) || 0)}`;
 }
 
 function chrome(i) {
@@ -727,7 +934,7 @@ function itemMarkup(i) {
   }
   if (i.type === 'file') return fileMarkup(i, grouped);
   if (i.type === 'shape') {
-    const img = i.photo && i.photo.length < 400000
+    const img = i.photo && i.photo.length < 900000
       ? `<img alt="" src="${esc(i.photo)}" style="${photoStyle(i)}">`
       : '';
     return `<div class="tile shape-item shape-${esc(i.shape || 'rect')}${grouped}" data-id="${i.id}" style="${itemStyle(i)};background:${esc(i.color || '#e3292e')}">
@@ -736,7 +943,7 @@ function itemMarkup(i) {
   }
   const href = !isEditing() && i.linkOn && i.href ? ` href="${esc(i.href)}" data-link` : '';
   const tag = href ? 'a' : 'div';
-  const img = i.photo && i.photo.length < 400000
+  const img = i.photo && i.photo.length < 900000
     ? `<img alt="" src="${esc(i.photo)}" style="${photoStyle(i)}">`
     : '';
   const bg = i.color ? `;background:${esc(i.color)}` : '';
@@ -996,7 +1203,7 @@ function hideDrawerSafe() {
   }
 }
 
-export { $, KEY, isAdmin, isEditing, pageData };
+export { $, KEY, isAdmin, isEditing, pageData, forceAdminLogout };
 
 window.addEventListener('popstate', () => {
   const modal = $('file-modal');
@@ -1009,6 +1216,11 @@ window.addEventListener('popstate', () => {
 });
 
 document.addEventListener('click', e => {
+  const bar = $('site-nav');
+  if (bar?.classList.contains('menu-open') && !e.target.closest('#site-nav')) {
+    bar.classList.remove('menu-open');
+    $('nav-menu')?.setAttribute('aria-expanded', 'false');
+  }
   const view = e.target.closest('[data-file-view]');
   const dl = e.target.closest('[data-file-dl]');
   if (view || dl) {
@@ -1019,7 +1231,8 @@ document.addEventListener('click', e => {
     else downloadFileItem(id);
     return;
   }
-  if (e.target.id === 'theme-toggle') {
+  const themeBtn = e.target.closest('#theme-toggle');
+  if (themeBtn) {
     e.preventDefault();
     e.stopPropagation();
     const next = currentTheme() === 'light' ? 'dark' : 'light';
@@ -1029,11 +1242,12 @@ document.addEventListener('click', e => {
       saveLocal();
     }
     applyTheme();
-    render();
     return;
   }
   const a = e.target.closest('[data-link]');
   if (!a) return;
+  $('site-nav')?.classList.remove('menu-open');
+  $('nav-menu')?.setAttribute('aria-expanded', 'false');
   if (isEditing() && a.closest('.nav')) {
     e.preventDefault();
     return;
@@ -1042,16 +1256,99 @@ document.addEventListener('click', e => {
   go(a.getAttribute('href'), e);
 });
 
+let lastSessionCheck = 0;
+async function checkAdminSession() {
+  if (!isAdmin()) return;
+  const now = Date.now();
+  if (now - lastSessionCheck < 5000) return;
+  lastSessionCheck = now;
+  try {
+    const r = await fetch('/api/content', { cache: 'no-store' });
+    if (!r.ok) return;
+    const live = await r.json();
+    if (sessionStale(live)) {
+      forceAdminLogout();
+      hideDrawerSafe();
+      await render();
+    }
+  } catch {}
+}
+
+window.addEventListener('focus', () => { checkAdminSession(); });
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) checkAdminSession();
+});
+
 load().then(async () => {
   applyTheme();
-  const reset = new URLSearchParams(location.search).get('reset');
+  const params = new URLSearchParams(location.search);
+  const reset = params.get('reset');
   if (reset && data?.resetToken && reset === data.resetToken) {
-    sessionStorage.removeItem('admin');
-    sessionStorage.removeItem('preview');
+    forceAdminLogout();
     $('reset-modal').hidden = false;
   }
+  const pwAction = params.get('pw_action');
+  const pwToken = params.get('pw_token');
+  if (pwAction && pwToken) {
+    history.replaceState(null, '', location.pathname);
+    if (pwAction === 'confirm') {
+      const modal = $('confirm-pass-modal');
+      if (modal) {
+        modal.hidden = false;
+        $('confirm-pass-err').hidden = true;
+        $('confirm-pass-yes').onclick = async () => {
+          $('confirm-pass-yes').disabled = true;
+          $('confirm-pass-yes').textContent = 'Authorizing…';
+          try {
+            const r = await fetch('/api/content', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ action: 'confirm-password', token: pwToken })
+            });
+            const result = await r.json().catch(() => ({}));
+            if (r.ok && result.ok) {
+              forceAdminLogout();
+              $('confirm-pass-title').textContent = 'Password changed';
+              $('confirm-pass-msg').textContent = 'The admin password has been updated. All active admin sessions have been logged out.';
+              $('confirm-pass-yes').hidden = true;
+              $('confirm-pass-no').textContent = 'Close';
+              await render();
+            } else {
+              $('confirm-pass-err').hidden = false;
+              $('confirm-pass-err').textContent = result.error || 'Authorization failed.';
+              $('confirm-pass-yes').disabled = false;
+              $('confirm-pass-yes').textContent = 'Confirm & Log Out All';
+            }
+          } catch {
+            $('confirm-pass-err').hidden = false;
+            $('confirm-pass-err').textContent = 'Network error. Please try again.';
+            $('confirm-pass-yes').disabled = false;
+            $('confirm-pass-yes').textContent = 'Confirm & Log Out All';
+          }
+        };
+        $('confirm-pass-no').onclick = async () => {
+          try {
+            await fetch('/api/content', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ action: 'cancel-password', token: pwToken })
+            });
+          } catch {}
+          modal.hidden = true;
+        };
+      }
+    } else if (pwAction === 'cancel') {
+      try {
+        await fetch('/api/content', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'cancel-password', token: pwToken })
+        });
+      } catch {}
+    }
+  }
   try {
-    const { initAdmin } =   await import('./admin.js?v=31');
+    const { initAdmin } = await import('./admin.js?v=42');
     initAdmin();
   } catch (err) {
     console.error(err);

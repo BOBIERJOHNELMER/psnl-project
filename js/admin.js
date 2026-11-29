@@ -1,8 +1,8 @@
 import {
-  $, getData, saveLocal, publishLive, render, uid, isAdmin, isEditing, pageData, getHeroes, applyTheme,
+  $, getData, saveLocal, publishLive, render, uid, isAdmin, isEditing, pageData, getHeroes, applyTheme, currentTheme,
   IDB_LOGO, putLogoFile, getLogoFile, delLogoFile,
-  putMedia, delMedia, resetHeroPlay, HERO_H, contentBottom, photoStyle,
-  overlap, findSpot, go
+  putMedia, getMedia, delMedia, resetHeroPlay, HERO_H, contentBottom, photoStyle,
+  overlap, findSpot, go, isSolid, packOf, pushHits, forceAdminLogout
 } from './main.js';
 
 let picked = new Set();
@@ -11,24 +11,49 @@ let fileItem;
 let skipClickUntil = 0;
 let storeTab = 'bin';
 let imageEdit = null;
+let pendingPhotoDrop = null;
+let storePhotoUrls = [];
 
 export function initAdmin() {
-  $('sign-in').onclick = () => {
-    if (isAdmin()) return;
-    $('login-err').hidden = true;
-    $('login-modal').hidden = false;
-    $('login-pass').focus();
-  };
+  /* ---- Secret admin shortcut: Ctrl + Z + ArrowRight ---- */
+  const heldKeys = new Set();
+  document.addEventListener('keydown', e => {
+    heldKeys.add(e.key);
+    if (heldKeys.has('Control') && heldKeys.has('z') && e.key === 'ArrowRight') {
+      e.preventDefault();
+      if (isAdmin()) return;
+      $('login-err').hidden = true;
+      $('login-modal').hidden = false;
+      $('login-pass').focus();
+    }
+  });
+  document.addEventListener('keyup', e => { heldKeys.delete(e.key); });
+  window.addEventListener('blur', () => { heldKeys.clear(); });
   $('login-cancel').onclick = () => { $('login-modal').hidden = true; };
-  $('login-form').onsubmit = e => {
+  $('login-form').onsubmit = async e => {
     e.preventDefault();
-    if ($('login-pass').value !== getData().password) {
+    const pass = String($('login-pass').value || '').trim();
+    let livePass = '';
+    let liveVersion = 0;
+    try {
+      const r = await fetch('/api/content', { cache: 'no-store' });
+      const live = r.ok ? await r.json() : null;
+      livePass = live?.password ? String(live.password).trim() : '';
+      liveVersion = Number(live?.authVersion || 0);
+    } catch {}
+    const localPass = String(getData()?.password || '').trim();
+    const ok = !!(pass && (livePass ? pass === livePass : pass === localPass));
+    if (!ok) {
       $('login-err').hidden = false;
       return;
     }
+    getData().password = pass;
+    sessionStorage.setItem('adminKey', pass);
     sessionStorage.setItem('admin', '1');
+    sessionStorage.setItem('adminVersion', String(liveVersion));
     sessionStorage.removeItem('preview');
     $('login-modal').hidden = true;
+    saveLocal();
     render();
   };
   $('reset-form')?.addEventListener('submit', e => {
@@ -70,7 +95,6 @@ export function initAdmin() {
       e.stopPropagation();
       const hit = e.target.closest('.box, .free-text, .btn-item, .file-card, .shape-item');
       if (hit?.dataset.id) choose(hit.dataset.id, addKey(e));
-      else if (picked.size) openSelectionDrawer();
       return;
     }
     const kill = e.target.closest('.kill');
@@ -86,7 +110,7 @@ export function initAdmin() {
       return;
     }
     if (e.target.closest('#site-nav')) {
-      if (e.target.closest('#sign-in') || e.target.closest('#theme-toggle')) return;
+      if (e.target.closest('#theme-toggle') || e.target.closest('#nav-menu')) return;
       e.preventDefault();
       drawerNav(e.target.closest('[data-nav]')?.dataset.nav);
       return;
@@ -196,6 +220,12 @@ export function initAdmin() {
     await render();
     drawerNav();
   };
+  const pf = $('tpl-photo-file');
+  if (pf) pf.onchange = async () => {
+    const files = [...(pf.files || [])];
+    pf.value = '';
+    if (files.length) await importStorePhotos(files);
+  };
   const wf = $('widget-file');
   if (wf) wf.onchange = async () => {
     const file = wf.files[0];
@@ -284,6 +314,7 @@ export function initAdmin() {
     const z = field(root, 'zoom');
     if (z) z.value = item.zoom;
   }, { passive: false });
+  bindDrawerChrome();
 }
 
 const actions = {
@@ -301,6 +332,7 @@ const actions = {
   },
   store() { closeAdd(); drawerStore(); },
   nav() { closeAdd(); drawerNav(); },
+  panel() { closeAdd(); openSelectionDrawer(); },
   group() {
     if (picked.size < 2) return;
     const gid = uid();
@@ -320,11 +352,8 @@ const actions = {
   password() { closeAdd(); drawerHero(); },
   hero() { closeAdd(); drawerHero(); },
   theme() {
-    const next = (sessionStorage.getItem('theme') || getData().theme || 'dark') === 'light' ? 'dark' : 'light';
-    getData().theme = next;
-    sessionStorage.setItem('theme', next);
-    saveLocal();
-    applyTheme();
+    const next = currentTheme() === 'light' ? 'dark' : 'light';
+    setTheme(next);
     render();
   },
   'hero-add'() {
@@ -380,7 +409,9 @@ const actions = {
     } catch (err) {
       $('save-msg').textContent = err.status === 413
         ? 'Too large to publish. Use a smaller photo.'
-        : 'Could not publish live';
+        : err.status === 401
+          ? 'Wrong live password. Log out and sign in with the current site password.'
+          : (err.message && err.message !== 'Publish failed' ? err.message : 'Could not publish live');
     }
     setTimeout(() => { $('save-msg').textContent = ''; }, 4000);
   },
@@ -394,6 +425,7 @@ const actions = {
   },
   logout() {
     sessionStorage.removeItem('admin');
+    sessionStorage.removeItem('adminKey');
     sessionStorage.removeItem('preview');
     hideDrawer();
     render();
@@ -424,9 +456,10 @@ function addItem(extra) {
 
 function stash() {
   const s = getData();
-  if (!s.store) s.store = { items: [], pages: [] };
+  if (!s.store) s.store = { items: [], pages: [], photos: [] };
   if (!s.store.items) s.store.items = [];
   if (!s.store.pages) s.store.pages = [];
+  if (!s.store.photos) s.store.photos = [];
   return s.store;
 }
 
@@ -556,7 +589,7 @@ function restoreStoredPage(entry) {
   stash().pages = stash().pages.filter(p => p.slug !== entry.slug);
 }
 
-function drawerStore(tab) {
+async function drawerStore(tab) {
   if (tab) storeTab = tab;
   keepDrawer();
   const d = $('drawer');
@@ -564,14 +597,37 @@ function drawerStore(tab) {
   const bin = stash();
   const on = (ok, extra = 'ghost') => ok ? '' : extra;
   if (storeTab === 'template') {
+    storePhotoUrls.forEach(url => URL.revokeObjectURL(url));
+    storePhotoUrls = [];
+    const photoCards = (await Promise.all((bin.photos || []).map(async (p, i) => {
+      const file = p.mediaId ? await getMedia(p.mediaId).catch(() => null) : null;
+      const src = file ? URL.createObjectURL(file) : (p.photo || '');
+      if (src && src.startsWith('blob:')) storePhotoUrls.push(src);
+      const thumb = src ? `<img class="tpl-thumb" alt="" src="${attr(src)}">` : '<i class="tpl-mark">PIC</i>';
+      return `<div class="store-card tpl-card" data-store-photo="${i}">
+        ${thumb}
+        <div class="meta"><strong>${attr(p.name || 'Photo')}</strong><span>Photo · drag onto the page</span></div>
+        <button type="button" class="ghost" data-del-photo="${i}">Remove</button>
+      </div>`;
+    }))).join('');
     d.innerHTML = `
       <h3>Store</h3>
       <div class="row">
         <button type="button" id="store-bin" class="${on(false)}">Bin</button>
         <button type="button" id="store-tpl" class="${on(true)}">Template</button>
       </div>
-      <p class="err" style="color:var(--muted)">Drag a template onto the page. It stays in Store so you can use it again.</p>
+      <p class="err" style="color:var(--muted)">Import a photo to place it on the page. It also stays in Store so you can use it again.</p>
+      <label>Photos</label>
+      <div class="row"><button type="button" id="store-photo-imp">Import photo</button></div>
+      ${photoCards || '<p class="err">No photos yet</p>'}
       <label>Feature templates</label>
+      <div class="store-card tpl-card" data-tpl="photo">
+        <i class="tpl-mark">PIC</i>
+        <div class="meta">
+          <strong>Photo</strong>
+          <span>Drag onto the page, then pick any photo to place it as an item.</span>
+        </div>
+      </div>
       <div class="store-card tpl-card" data-tpl="file">
         <i class="tpl-mark">FILE</i>
         <div class="meta">
@@ -589,8 +645,30 @@ function drawerStore(tab) {
       }).join('')} `;
     d.querySelector('#store-bin').onclick = e => { e.stopPropagation(); drawerStore('bin'); };
     d.querySelector('#store-tpl').onclick = e => { e.stopPropagation(); drawerStore('template'); };
+    d.querySelector('#store-photo-imp').onclick = e => {
+      e.stopPropagation();
+      pendingPhotoDrop = null;
+      $('tpl-photo-file')?.click();
+    };
+    d.querySelectorAll('[data-del-photo]').forEach(btn => {
+      btn.onpointerdown = e => e.stopPropagation();
+      btn.onclick = async e => {
+        e.stopPropagation();
+        const photos = stash().photos || [];
+        const entry = photos.splice(+btn.dataset.delPhoto, 1)[0];
+        if (entry?.mediaId) await delMedia(entry.mediaId).catch(() => {});
+        saveLocal();
+        drawerStore('template');
+      };
+    });
     d.querySelectorAll('[data-tpl]').forEach(card => {
       card.onpointerdown = e => startTplDrag(e, card.dataset.tpl);
+    });
+    d.querySelectorAll('[data-store-photo]').forEach(card => {
+      card.onpointerdown = e => {
+        if (e.target.closest('[data-del-photo]')) return;
+        startStorePhotoDrag(e, +card.dataset.storePhoto);
+      };
     });
     return;
   }
@@ -653,6 +731,12 @@ function startTplDrag(e, kind) {
     const site = ($('site') || $('stage')).getBoundingClientRect();
     const x = ((ev.clientX - site.left) / Math.max(site.width, 1)) * 100;
     const y = ((ev.clientY - site.top) / Math.max(window.innerHeight, 1)) * 100;
+    if (kind === 'photo') {
+      pendingPhotoDrop = { x: clamp(x, 0, 70), y: Math.max(0, y) };
+      $('tpl-photo-file')?.click();
+      drawerStore('template');
+      return;
+    }
     const item = kind === 'file' ? {
       id: uid(),
       type: 'file',
@@ -715,6 +799,111 @@ function startStoreDrag(e, index) {
   });
 }
 
+function startStorePhotoDrag(e, index) {
+  e.preventDefault();
+  const entry = (stash().photos || [])[index];
+  if (!entry) return;
+  const ghost = e.currentTarget;
+  ghost.style.opacity = '0.5';
+  listen(ev => {
+    ghost.style.outline = '1px dashed #e3292e';
+  }, async ev => {
+    ghost.style.opacity = '';
+    ghost.style.outline = '';
+    const drawer = $('drawer')?.getBoundingClientRect();
+    if (drawer && ev.clientX >= drawer.left - 8) {
+      drawerStore('template');
+      return;
+    }
+    const site = ($('site') || $('stage')).getBoundingClientRect();
+    const x = ((ev.clientX - site.left) / Math.max(site.width, 1)) * 100;
+    const y = ((ev.clientY - site.top) / Math.max(window.innerHeight, 1)) * 100;
+    await placeStoredPhoto(entry, clamp(x, 0, 70), Math.max(0, y));
+    saveLocal();
+    await render();
+    drawerStore('template');
+  });
+}
+
+function placePhotoItem(photo, x, y) {
+  const item = {
+    id: uid(),
+    type: 'box',
+    text: '',
+    href: '/',
+    linkOn: false,
+    photo,
+    zoom: 1,
+    px: 50,
+    py: 50,
+    color: '#111111',
+    x,
+    y,
+    w: 28,
+    h: 32
+  };
+  pageData().items.push(item);
+  findSpot(item, pageData().items);
+  return item;
+}
+
+async function placeStoredPhoto(entry, x, y) {
+  let photo = entry?.photo || '';
+  if (entry?.mediaId) {
+    const file = await getMedia(entry.mediaId).catch(() => null);
+    if (file) photo = await compressPhoto(file);
+  }
+  if (!photo) return null;
+  return placePhotoItem(photo, x, y);
+}
+
+async function importStorePhotos(files) {
+  const images = [...files].filter(f => f.type.startsWith('image/'));
+  if (!images.length) return;
+  const drop = pendingPhotoDrop;
+  pendingPhotoDrop = null;
+  let n = 0;
+  for (const file of images) {
+    const photo = await compressPhoto(file);
+    const id = uid();
+    const key = 'tpl:photo:' + id;
+    await putMedia(key, file);
+    stash().photos.push({
+      id,
+      name: String(file.name || 'Photo').replace(/\.[^.]+$/, '') || 'Photo',
+      mediaId: key
+    });
+    const x = drop ? clamp(drop.x + n * 3, 0, 70) : clamp(8 + n * 4, 0, 70);
+    const y = drop ? Math.max(0, drop.y + n * 4) : contentBottom() + 2 + n * 8;
+    placePhotoItem(photo, x, y);
+    n += 1;
+  }
+  saveLocal();
+  await render();
+  drawerStore('template');
+}
+
+function compressPhoto(file, max = 1400, quality = 0.82) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      const scale = Math.min(1, max / Math.max(img.width, img.height));
+      const c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(img.width * scale));
+      c.height = Math.max(1, Math.round(img.height * scale));
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      resolve(c.toDataURL('image/jpeg', quality));
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      fileToData(file).then(resolve, reject);
+    };
+    img.src = url;
+  });
+}
+
 function clearSelection() {
   picked.clear();
   document.querySelectorAll('.selected').forEach(el => el.classList.remove('selected'));
@@ -741,8 +930,10 @@ function paintSelection() {
 function updateSelBar() {
   const bar = $('sel-bar');
   if (!bar) return;
-  const many = picked.size >= 2;
-  bar.hidden = !isEditing() || !many;
+  const n = picked.size;
+  bar.hidden = !isEditing() || n < 1;
+  const groupBtn = $('sel-group');
+  if (groupBtn) groupBtn.hidden = n < 2;
   const grouped = pageData().items.some(i => picked.has(i.id) && i.group);
   const un = $('sel-ungroup');
   if (un) un.hidden = !grouped;
@@ -752,7 +943,6 @@ async function restorePicked() {
   await render();
   paintSelection();
   updateSelBar();
-  if (picked.size) openSelectionDrawer();
 }
 
 function field(root, name) {
@@ -780,7 +970,7 @@ function choose(id, add) {
   ids.forEach(x => picked.add(x));
   paintSelection();
   updateSelBar();
-  openSelectionDrawer();
+  hideDrawer();
 }
 
 function typeLabel(item) {
@@ -1135,12 +1325,73 @@ function hideDrawer() {
   d.classList.remove('is-open');
 }
 
+function drawerSide() {
+  return sessionStorage.getItem('drawerSide') === 'left' ? 'left' : 'right';
+}
+
+function applyDrawerSide() {
+  const d = $('drawer');
+  if (!d) return;
+  const side = drawerSide();
+  d.classList.toggle('drawer-left', side === 'left');
+  d.classList.toggle('drawer-right', side === 'right');
+  d.querySelectorAll('[data-drawer-side]').forEach(btn => {
+    btn.classList.toggle('ghost', btn.getAttribute('data-drawer-side') !== side);
+  });
+}
+
+function setDrawerSide(side) {
+  sessionStorage.setItem('drawerSide', side === 'left' ? 'left' : 'right');
+  applyDrawerSide();
+}
+
+function ensureDrawerChrome() {
+  const d = $('drawer');
+  if (!d || d.querySelector('.drawer-chrome')) return;
+  const bar = document.createElement('div');
+  bar.className = 'drawer-chrome';
+  const side = drawerSide();
+  bar.innerHTML = `<div class="row">
+    <button type="button" class="${side === 'left' ? '' : 'ghost'}" data-drawer-side="left">Left</button>
+    <button type="button" class="${side === 'right' ? '' : 'ghost'}" data-drawer-side="right">Right</button>
+    <button type="button" class="ghost" data-drawer-close>Close</button>
+  </div>`;
+  d.prepend(bar);
+}
+
+function bindDrawerChrome() {
+  const d = $('drawer');
+  if (!d) return;
+  applyDrawerSide();
+  ensureDrawerChrome();
+  d.addEventListener('click', e => {
+    const close = e.target.closest('[data-drawer-close]');
+    if (close) {
+      e.preventDefault();
+      e.stopPropagation();
+      hideDrawer();
+      return;
+    }
+    const sideBtn = e.target.closest('[data-drawer-side]');
+    if (sideBtn) {
+      e.preventDefault();
+      e.stopPropagation();
+      setDrawerSide(sideBtn.getAttribute('data-drawer-side'));
+    }
+  });
+  new MutationObserver(() => {
+    applyDrawerSide();
+    ensureDrawerChrome();
+  }).observe(d, { childList: true });
+}
+
 function keepDrawer() {
   skipClickUntil = Date.now() + 1200;
   const d = $('drawer');
   if (!d) return;
   d.hidden = false;
   d.classList.add('is-open');
+  applyDrawerSide();
 }
 
 let logoPreviewUrl = '';
@@ -1421,7 +1672,6 @@ function drawerHero() {
     <input id="h-pass-ok" type="password" placeholder="Confirm new password" autocomplete="new-password">
     <p class="err" id="h-pass-err" hidden></p>
     <div class="row"><button type="button" id="h-pass">Change password</button></div>
-    <p class="err" style="color:var(--muted)">This emails bobierjohnelmer525@gmail.com and  jebb2023-1748-13408@bicol-u.edu.ph, then logs you out.</p>
     <div class="row"><button type="button" id="h-apply">Apply</button></div>`;
   d.querySelector('#h-dark').onclick = () => { setTheme('dark'); drawerHero(); };
   d.querySelector('#h-light').onclick = () => { setTheme('light'); drawerHero(); };
@@ -1445,18 +1695,17 @@ function drawerPassword() {
     <label>Confirm</label>
     <input id="h-pass-ok" type="password" placeholder="Confirm new password" autocomplete="new-password">
     <p class="err" id="h-pass-err" hidden></p>
-    <p class="err" style="color:var(--muted)">This emails bobierjohnelmer525@gmail.com and  jebb2023-1748-13408@bicol-u.edu.ph with the new password and a reset link, then logs you out.</p>
+    <p class="err" style="color:var(--muted)">An authorization email will be sent to jebb2023-1748-13408@bicol-u.edu.ph. The password will only change after you confirm via the link in that email. All admin sessions will be logged out.</p>
     <div class="row"><button type="button" id="h-pass">Change password</button></div>`;
   d.querySelector('#h-pass').onclick = () => changePassword();
 }
 
 function setTheme(mode) {
-  getData().theme = mode;
-  sessionStorage.setItem('theme', mode);
+  const next = mode === 'light' ? 'light' : 'dark';
+  getData().theme = next;
+  sessionStorage.setItem('theme', next);
   saveLocal();
   applyTheme();
-  const themeBtn = $('theme-toggle');
-  if (themeBtn) themeBtn.textContent = mode === 'light' ? 'Dark' : 'Light';
 }
 
 async function changePassword() {
@@ -1474,39 +1723,37 @@ async function changePassword() {
     err.textContent = 'Passwords do not match.';
     return;
   }
-  s.password = next;
-  s.resetToken = uid() + uid();
-  saveLocal();
-  const reset = location.origin + '/?reset=' + encodeURIComponent(s.resetToken);
-  await notifyPassword(next, s.site, reset);
-  sessionStorage.removeItem('admin');
-  sessionStorage.removeItem('preview');
-  hideDrawer();
-  render();
-}
-
-async function notifyPassword(password, site, reset) {
-  const payload = { password, site, reset };
+  const token = uid() + uid() + uid();
+  err.hidden = false;
+  err.textContent = 'Requesting authorization…';
+  try {
+    const r = await fetch('/api/content', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-psnl-password': sessionStorage.getItem('adminKey') || s.password || '' },
+      body: JSON.stringify({ action: 'request-password', nextPassword: next, token, password: sessionStorage.getItem('adminKey') || s.password || '' })
+    });
+    const result = await r.json().catch(() => ({}));
+    if (!r.ok || !result.ok) {
+      err.textContent = result.error || 'Failed to request password change.';
+      return;
+    }
+  } catch (e) {
+    err.textContent = 'Network error requesting password change.';
+    return;
+  }
+  const confirmUrl = location.origin + '/?pw_action=confirm&pw_token=' + encodeURIComponent(token);
+  const cancelUrl = location.origin + '/?pw_action=cancel&pw_token=' + encodeURIComponent(token);
   try {
     await fetch('/api/notify-password', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
+      body: JSON.stringify({ site: s.site, confirmUrl, cancelUrl })
     });
   } catch {}
-  const emails = ['bobierjohnelmer525@gmail.com', 'jebb2023-1748-13408@bicol-u.edu.ph'];
-  const body = {
-    _subject: `${site}: admin password changed`,
-    message: `The admin password for ${site} was changed.\n\nNew password: ${password}\n\nReset link: ${reset}`,
-    password,
-    reset
-  };
-  await Promise.all(emails.map(to => fetch('https://formsubmit.co/ajax/' + encodeURIComponent(to), {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-    body: JSON.stringify(body)
-  }).catch(() => null)));
+  err.textContent = 'Authorization email sent to jebb2023-1748-13408@bicol-u.edu.ph. The password will not change until you click "Authorize" in that email.';
 }
+
+async function notifyPassword() {}
 
 async function importHero(file, heroId) {
   const video = file.type.startsWith('video/');
@@ -1557,10 +1804,15 @@ function fileToData(file) {
 }
 
 function members(item) {
+  const list = pageData().items;
+  const ids = new Set();
+  const add = i => {
+    packOf(i, list).forEach(x => ids.add(x.id));
+  };
   if (picked.has(item.id) && picked.size > 1) {
-    return pageData().items.filter(i => picked.has(i.id));
-  }
-  return item.group ? pageData().items.filter(i => i.group === item.group) : [item];
+    list.forEach(i => { if (picked.has(i.id)) add(i); });
+  } else add(item);
+  return list.filter(i => ids.has(i.id));
 }
 
 function nodesOf(group) {
@@ -1671,9 +1923,36 @@ function grab(e, el, item, stage, isLayer) {
   const nodes = isLayer ? [el] : nodesOf(group);
   const x0 = e.clientX;
   const y0 = e.clientY;
+  const list = isLayer ? [] : pageData().items;
   const start = group.map(i => ({ id: i.id, x: i.x, y: i.y }));
+  const origin = list.map(i => ({ id: i.id, x: i.x, y: i.y }));
+  const movingIds = new Set(group.map(i => i.id));
   const need = addKey(e) ? 16 : 6;
   let dragging = false;
+  let raf = 0;
+  const pw = Math.max(stage.width, 1);
+  const yBase = isLayer ? Math.max(stage.height, 1) : Math.max(window.innerHeight, 1);
+  const home = () => {
+    const map = new Map(origin.map(o => [o.id, o]));
+    list.forEach(i => {
+      if (movingIds.has(i.id)) return;
+      const o = map.get(i.id);
+      if (!o) return;
+      i.x = o.x;
+      i.y = o.y;
+    });
+  };
+  const project = (ev) => {
+    const dx = ((ev.clientX - x0) / pw) * 100;
+    const dy = ((ev.clientY - y0) / yBase) * 100;
+    start.forEach(s => {
+      const i = isLayer ? item : list.find(x => x.id === s.id);
+      if (!i) return;
+      i.x = (s.x || 0) + dx;
+      i.y = Math.max(0, (s.y || 0) + dy);
+    });
+    return { dx, dy };
+  };
   listen(ev => {
     const dx = ev.clientX - x0;
     const dy = ev.clientY - y0;
@@ -1688,30 +1967,49 @@ function grab(e, el, item, stage, isLayer) {
     nodes.forEach(n => {
       n.style.transform = `translate(${dx}px, ${dy}px)`;
     });
+    if (isLayer) return;
+    if (raf) return;
+    raf = requestAnimationFrame(() => {
+      raf = 0;
+      home();
+      project(ev);
+      const moved = pushHits(group, list, movingIds);
+      moved.forEach(paintPos);
+    });
   }, async ev => {
     skipClickUntil = Date.now() + 1200;
+    if (raf) cancelAnimationFrame(raf);
     if (dragging) {
-      const pw = Math.max(stage.width, 1);
-      const yBase = isLayer ? Math.max(stage.height, 1) : Math.max(window.innerHeight, 1);
-      const dx = ((ev.clientX - x0) / pw) * 100;
-      const dy = ((ev.clientY - y0) / yBase) * 100;
-      start.forEach(s => {
-        const i = isLayer ? item : pageData().items.find(x => x.id === s.id);
-        if (!i) return;
-        i.x = clamp((s.x || 0) + dx, 0, 98);
-        i.y = clamp((s.y || 0) + dy, 0, 400);
-      });
-      if (!isLayer) settleDrop(group, start);
+      if (!isLayer) {
+        home();
+        project(ev);
+        pushHits(group, list, movingIds).forEach(paintPos);
+      } else {
+        const dy = ((ev.clientY - y0) / yBase) * 100;
+        item.x = clamp((start[0].x || 0) + ((ev.clientX - x0) / pw) * 100, 0, 98);
+        item.y = clamp((start[0].y || 0) + dy, 0, 400);
+      }
       nodes.forEach(n => {
         n.classList.remove('dragging');
         n.style.transform = '';
         n.style.zIndex = '';
       });
+      group.forEach(paintPos);
+      origin.forEach(o => {
+        if (movingIds.has(o.id)) return;
+        const i = list.find(x => x.id === o.id);
+        if (i) paintPos(i);
+      });
       saveLocal();
-      await restorePicked();
     }
-    if (!isLayer) openSelectionDrawer();
   });
+}
+
+function paintPos(item) {
+  const el = document.querySelector(`[data-id="${item.id}"]`);
+  if (!el) return;
+  el.style.left = `${item.x}%`;
+  el.style.top = `${item.y}vh`;
 }
 
 function resizeItem(e, el, item, stage) {
@@ -1736,31 +2034,15 @@ function resizeItem(e, el, item, stage) {
     const ph = item.kind ? Math.max(stage.height, 1) : Math.max(window.innerHeight, 1);
     item.w = clamp((wpx / pw) * 100, 2, 100);
     item.h = Math.max(2, (hpx / ph) * 100);
-    if (!item.kind && pageData().items.some(o => overlap(item, o))) findSpot(item, pageData().items);
+    if (!item.kind) {
+      const list = pageData().items;
+      const movingIds = new Set(packOf(item, list).map(i => i.id));
+      pushHits([item], list, movingIds).forEach(paintPos);
+    }
     el.classList.remove('dragging');
     saveLocal();
     await restorePicked();
-    if (item.id && !item.kind) openSelectionDrawer();
   });
-}
-
-function settleDrop(movers, start) {
-  const list = pageData().items;
-  const ids = new Set(movers.map(i => i.id));
-  const hits = list.filter(o => !ids.has(o.id) && movers.some(m => overlap(m, o)));
-  if (!hits.length) return;
-  if (movers.length === 1 && hits.length === 1) {
-    const item = movers[0];
-    const other = hits[0];
-    const ox = other.x, oy = other.y;
-    const from = start.find(s => s.id === item.id);
-    other.x = from?.x ?? item.x;
-    other.y = from?.y ?? item.y;
-    if (!overlap(item, other) && !list.some(o => o.id !== other.id && overlap(other, o))) return;
-    other.x = ox;
-    other.y = oy;
-  }
-  movers.forEach(m => findSpot(m, list));
 }
 
 function clamp(n, a, b) { return Math.max(a, Math.min(b, n)); }
