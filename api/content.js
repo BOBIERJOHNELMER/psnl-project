@@ -40,6 +40,15 @@ async function readLive() {
   }
 }
 
+function publicLive(live) {
+  if (!live || typeof live !== 'object') return live;
+  const copy = { ...live };
+  delete copy.password;
+  delete copy.pendingPassword;
+  delete copy.resetToken;
+  return copy;
+}
+
 async function writeLive(data) {
   const json = JSON.stringify(data);
   if (json.length > 4500000) {
@@ -62,7 +71,7 @@ export default async function handler(req, res) {
   if (req.method === 'GET') {
     const live = await readLive();
     if (!live?.pages) return res.status(404).json({ ok: false });
-    return res.status(200).json(live);
+    return res.status(200).json(publicLive(live));
   }
   if (req.method !== 'POST') return res.status(405).json({ ok: false });
   let body = req.body;
@@ -71,6 +80,14 @@ export default async function handler(req, res) {
   }
   const action = String(body?.action || '').trim();
   const existing = await readLive();
+
+  if (action === 'login') {
+    if (!existing?.pages) return res.status(404).json({ ok: false, error: 'Site data not found.' });
+    const password = readPassword(req, body);
+    const needed = String(existing.password || '').trim();
+    if (!password || password !== needed) return res.status(401).json({ ok: false, error: 'Wrong password' });
+    return res.status(200).json({ ok: true, authVersion: Number(existing.authVersion || 0) });
+  }
 
   if (action === 'request-password') {
     const password = readPassword(req, body);
@@ -130,10 +147,16 @@ export default async function handler(req, res) {
   const incoming = body?.data;
   const password = readPassword(req, body);
   if (!incoming?.pages) return res.status(400).json({ ok: false, error: 'Missing site data' });
-  const needed = String(existing?.password || incoming.password || '').trim();
-  if (!password || password !== needed) return res.status(401).json({ ok: false, error: 'Wrong password' });
-  if (existing?.authVersion) incoming.authVersion = existing.authVersion;
-  if (existing?.pendingPassword && !incoming.pendingPassword) incoming.pendingPassword = existing.pendingPassword;
+  if (existing?.pages) {
+    const needed = String(existing.password || '').trim();
+    if (!password || password !== needed) return res.status(401).json({ ok: false, error: 'Wrong password' });
+    incoming.password = existing.password;
+    incoming.authVersion = Number(existing.authVersion || 0);
+    if (existing.pendingPassword) incoming.pendingPassword = existing.pendingPassword;
+    else delete incoming.pendingPassword;
+  } else if (!password || password !== String(incoming.password || '').trim()) {
+    return res.status(401).json({ ok: false, error: 'Wrong password' });
+  }
   incoming.publishedAt = Date.now();
   try {
     await writeLive(incoming);

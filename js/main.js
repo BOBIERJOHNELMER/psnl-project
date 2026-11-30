@@ -1203,7 +1203,7 @@ function hideDrawerSafe() {
   }
 }
 
-export { $, KEY, isAdmin, isEditing, pageData, forceAdminLogout };
+export { $, KEY, isAdmin, isEditing, pageData };
 
 window.addEventListener('popstate', () => {
   const modal = $('file-modal');
