@@ -412,9 +412,7 @@ const actions = {
       on: true,
       y,
       h: HERO_H,
-      layers: [
-        { id: uid(), kind: 'title', text: getData().site || 'Title', x: 10, y: 36, w: 80, h: 18, color: '#ffffff' }
-      ]
+      layers: []
     });
     closeAdd();
     saveLocal();
@@ -1389,6 +1387,7 @@ function hideDrawer() {
   if (!d) return;
   d.hidden = true;
   d.classList.remove('is-open');
+  applyDrawerSide();
 }
 
 function drawerSide() {
@@ -1404,6 +1403,14 @@ function applyDrawerSide() {
   d.querySelectorAll('[data-drawer-side]').forEach(btn => {
     btn.classList.toggle('ghost', btn.getAttribute('data-drawer-side') !== side);
   });
+  const grip = $('drawer-resizer');
+  if (!grip) return;
+  grip.hidden = d.hidden;
+  if (!d.hidden) {
+    const rect = d.getBoundingClientRect();
+    grip.style.left = `${(side === 'right' ? rect.left : rect.right) - 6}px`;
+    grip.setAttribute('aria-valuenow', String(Math.round(rect.width)));
+  }
 }
 
 function setDrawerSide(side) {
@@ -1411,25 +1418,88 @@ function setDrawerSide(side) {
   applyDrawerSide();
 }
 
+function setDrawerWidth(width) {
+  const d = $('drawer');
+  if (!d) return;
+  const maximum = Math.max(260, window.innerWidth * 0.92);
+  const next = clamp(width, 260, maximum);
+  d.style.width = `${next}px`;
+  sessionStorage.setItem('drawerWidth', String(Math.round(next)));
+  applyDrawerSide();
+}
+
+function ensureDrawerResizer() {
+  let grip = $('drawer-resizer');
+  if (grip) return grip;
+  grip = document.createElement('div');
+  grip.id = 'drawer-resizer';
+  grip.className = 'drawer-resizer';
+  grip.hidden = true;
+  grip.tabIndex = 0;
+  grip.setAttribute('role', 'separator');
+  grip.setAttribute('aria-orientation', 'vertical');
+  grip.setAttribute('aria-valuemin', '260');
+  grip.setAttribute('aria-label', 'Resize sidebar');
+  grip.title = 'Drag to resize sidebar';
+  document.body.appendChild(grip);
+
+  grip.addEventListener('pointerdown', e => {
+    if (e.button !== 0) return;
+    const d = $('drawer');
+    if (!d || d.hidden) return;
+    e.preventDefault();
+    const side = drawerSide();
+    const rect = d.getBoundingClientRect();
+    const startX = e.clientX;
+    const startWidth = rect.width;
+    const move = ev => setDrawerWidth(
+      startWidth + (side === 'right' ? startX - ev.clientX : ev.clientX - startX)
+    );
+    const finish = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', finish);
+      window.removeEventListener('pointercancel', finish);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', finish);
+    window.addEventListener('pointercancel', finish);
+  });
+  grip.addEventListener('keydown', e => {
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    e.preventDefault();
+    const d = $('drawer');
+    if (!d) return;
+    const increase = drawerSide() === 'right' ? e.key === 'ArrowLeft' : e.key === 'ArrowRight';
+    const width = d.getBoundingClientRect().width + (increase ? 16 : -16);
+    setDrawerWidth(width);
+  });
+  return grip;
+}
+
 function ensureDrawerChrome() {
   const d = $('drawer');
-  if (!d || d.querySelector('.drawer-chrome')) return;
-  const bar = document.createElement('div');
-  bar.className = 'drawer-chrome';
-  const side = drawerSide();
-  bar.innerHTML = `<div class="row">
-    <button type="button" class="${side === 'left' ? '' : 'ghost'}" data-drawer-side="left">Left</button>
-    <button type="button" class="${side === 'right' ? '' : 'ghost'}" data-drawer-side="right">Right</button>
-    <button type="button" class="ghost" data-drawer-close>Close</button>
-  </div>`;
-  d.prepend(bar);
+  if (!d) return;
+  ensureDrawerResizer();
+  if (!d.querySelector('.drawer-chrome')) {
+    const bar = document.createElement('div');
+    bar.className = 'drawer-chrome';
+    const side = drawerSide();
+    bar.innerHTML = `<div class="row">
+      <button type="button" class="${side === 'left' ? '' : 'ghost'}" data-drawer-side="left">Left</button>
+      <button type="button" class="${side === 'right' ? '' : 'ghost'}" data-drawer-side="right">Right</button>
+      <button type="button" class="ghost" data-drawer-close>Close</button>
+    </div>`;
+    d.prepend(bar);
+  }
 }
 
 function bindDrawerChrome() {
   const d = $('drawer');
   if (!d) return;
-  applyDrawerSide();
   ensureDrawerChrome();
+  const savedWidth = Number(sessionStorage.getItem('drawerWidth'));
+  if (savedWidth > 0) setDrawerWidth(savedWidth);
+  applyDrawerSide();
   d.addEventListener('click', e => {
     const close = e.target.closest('[data-drawer-close]');
     if (close) {
@@ -1448,7 +1518,8 @@ function bindDrawerChrome() {
   new MutationObserver(() => {
     applyDrawerSide();
     ensureDrawerChrome();
-  }).observe(d, { childList: true });
+  }).observe(d, { childList: true, attributes: true, attributeFilter: ['hidden'] });
+  window.addEventListener('resize', applyDrawerSide);
 }
 
 function keepDrawer() {
