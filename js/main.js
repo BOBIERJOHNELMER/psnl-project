@@ -783,13 +783,17 @@ async function hero() {
 }
 
 function layerMarkup(l, heroId) {
+  const fontSize = Number(l.fontSize);
+  const textStyle = Number.isFinite(fontSize) && fontSize > 0
+    ? ` style="font-size:${Math.max(10, Math.min(100, fontSize))}cqh"`
+    : '';
   const style = `left:${l.x}%;top:${l.y}%;width:${l.w}%;height:${l.h}%;color:${esc(l.color || '#fff')}`;
   const href = l.kind === 'cta' && !isEditing() ? ` href="${esc(l.href || '/')}" data-link` : '';
   const tag = l.kind === 'cta' && !isEditing() ? 'a' : 'div';
   const edit = isEditing() ? ' contenteditable="true"' : '';
   const ui = isEditing() ? `<i class="handle"></i><button type="button" class="kill" data-kill-layer="${l.id}">×</button>` : '';
   return `<${tag} class="hero-layer ${l.kind || 'text'}" data-layer="${l.id}" data-hero="${esc(heroId || '')}" style="${style}"${href}>
-    <span${edit}>${esc(l.text)}</span>${ui}
+    <span${edit}${textStyle}>${esc(l.text)}</span>${ui}
   </${tag}>`;
 }
 
@@ -920,14 +924,22 @@ function itemMarkup(i) {
   const grouped = i.group ? ' grouped' : '';
   if (i.type === 'text') {
     const style = `${itemStyle(i)};color:${esc(i.color || '#fff')}`;
+    const fontSize = Number(i.fontSize);
+    const textStyle = Number.isFinite(fontSize) && fontSize > 0
+      ? ` style="font-size:${Math.max(10, Math.min(100, fontSize))}cqh"`
+      : '';
     return `<div class="free-text${grouped}" data-id="${i.id}" style="${style}">
-      <span ${edit('body', i.id)}>${esc(i.body)}</span>${chrome(i)}
+      <span ${edit('body', i.id)}${textStyle}>${esc(i.body)}</span>${chrome(i)}
     </div>`;
   }
   if (i.type === 'button') {
     const href = !isEditing() && i.linkOn && i.href ? ` href="${esc(i.href)}" data-link` : '';
     const tag = href ? 'a' : 'div';
-    const label = isEditing() ? `<span ${edit('text', i.id)}>${esc(i.text || 'Button')}</span>` : `<span>${esc(i.text || 'Button')}</span>`;
+    const fontSize = Number(i.fontSize);
+    const textStyle = Number.isFinite(fontSize) && fontSize > 0
+      ? ` style="font-size:${Math.max(10, Math.min(100, fontSize))}cqh"`
+      : '';
+    const label = isEditing() ? `<span ${edit('text', i.id)}${textStyle}>${esc(i.text || 'Button')}</span>` : `<span${textStyle}>${esc(i.text || 'Button')}</span>`;
     return `<${tag} class="tile btn-item${grouped}" data-id="${i.id}" style="${itemStyle(i)};background:${esc(i.color || '#e3292e')}"${href}>
       ${label}${chrome(i)}
     </${tag}>`;
@@ -1348,7 +1360,7 @@ load().then(async () => {
     }
   }
   try {
-    const { initAdmin } = await import('./admin.js?v=48');
+    const { initAdmin } = await import('./admin.js?v=49');
     initAdmin();
   } catch (err) {
     console.error(err);

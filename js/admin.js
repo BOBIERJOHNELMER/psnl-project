@@ -13,6 +13,12 @@ let storeTab = 'bin';
 let imageEdit = null;
 let pendingPhotoDrop = null;
 let storePhotoUrls = [];
+const COLOR_SWATCHES = [
+  ['White', '#ffffff'], ['Black', '#000000'], ['Gray', '#808080'],
+  ['Red', '#e53935'], ['Orange', '#fb8c00'], ['Yellow', '#fdd835'],
+  ['Green', '#43a047'], ['Teal', '#00acc1'], ['Blue', '#1e88e5'],
+  ['Purple', '#8e24aa'], ['Pink', '#d81b60'], ['Brown', '#6d4c41']
+];
 
 function openAdminLogin() {
   if (isAdmin()) return;
@@ -22,6 +28,11 @@ function openAdminLogin() {
   $('login-pass').value = '';
   modal.hidden = false;
   $('login-pass').focus();
+}
+
+function applyFontSize(item, root) {
+  const input = field(root, 'fontSize');
+  if (input) item.fontSize = clamp(Number(input.value) || 10, 10, 100);
 }
 
 export function initAdmin() {
@@ -1002,6 +1013,31 @@ function sizeFields(item, heightUnit = 'vh', heightMax = 400) {
     <input data-f="height" type="number" min="2" max="${heightMax}" step="1" value="${Math.round(Number(item.h) || 2)}">`;
 }
 
+function fontSizeFields(item, fallback) {
+  const value = clamp(Math.round(Number(item.fontSize) || fallback), 10, 100);
+  return `
+    <label>Font size <output data-f="fontSizeLabel">${value}%</output></label>
+    <input data-f="fontSize" type="range" min="10" max="100" step="1" value="${value}">`;
+}
+
+function colorFields(color) {
+  const current = String(color || '#ffffff').toLowerCase();
+  return `
+    <label>Color</label>
+    <div class="color-palette" role="group" aria-label="Choose a color">
+      ${COLOR_SWATCHES.map(([name, value]) => `
+        <button type="button" class="color-swatch" data-color-choice="${value}"
+          style="--swatch-color:${value}" aria-label="${name}" title="${name}"
+          aria-pressed="${current === value}"></button>`
+      ).join('')}
+    </div>
+    <details class="advanced-color">
+      <summary>Advanced color</summary>
+      <label>Custom color</label>
+      <input data-f="color" type="color" value="${attr(color || '#ffffff')}">
+    </details>`;
+}
+
 function applySizeFields(item, root, heightMax = 400) {
   const width = field(root, 'width');
   const height = field(root, 'height');
@@ -1088,18 +1124,22 @@ function fieldsHtml(item) {
     <label>Name</label>
     <input data-f="text" value="${attr(item.text)}">`;
   const link = (item.type === 'text' || item.type === 'shape') ? '' : linkFields(item);
+  const fontSize = item.type === 'text' || item.type === 'button'
+    ? fontSizeFields(item, item.type === 'button' ? 28 : 32)
+    : '';
   return `
     ${name}
     ${sizeFields(item)}
+    ${fontSize}
     ${shapePick}
-    <label>Color</label>
-    <input data-f="color" type="color" value="${attr(colorVal)}">
+    ${colorFields(colorVal)}
     ${photo}
     ${link}`;
 }
 
 function applyFields(item, root) {
   applySizeFields(item, root);
+  applyFontSize(item, root);
   const textEl = field(root, 'text');
   if (textEl) {
     if (item.type === 'text') item.body = textEl.value;
@@ -1120,7 +1160,8 @@ function applyFields(item, root) {
 }
 
 function bindFields(item, root) {
-  bindColor(item, field(root, 'color'));
+  bindColor(item, field(root, 'color'), root);
+  bindFontSize(item, root);
   bindLinkFields(item, root);
   const live = () => {
     const el = document.querySelector(`.tile[data-id="${item.id}"] img`);
@@ -1364,16 +1405,42 @@ function applyLinkFields(item, d) {
   if (item.linkOn && slug && slug !== 'home') ensurePage(slug);
 }
 
-function bindColor(item, input) {
-  if (!input) return;
-  input.addEventListener('input', () => {
+function bindColor(item, input, root) {
+  const update = () => {
+    if (!input) return;
     item.color = input.value;
+    root?.querySelectorAll('[data-color-choice]').forEach(button => {
+      button.setAttribute('aria-pressed', String(button.dataset.colorChoice === item.color.toLowerCase()));
+    });
     const node = item.kind
       ? document.querySelector(`[data-layer="${item.id}"]`)
       : document.querySelector(`[data-id="${item.id}"]`);
     if (!node) return;
     if (item.type === 'text' || item.kind) node.style.color = item.color;
     else node.style.background = item.color;
+  };
+  input?.addEventListener('input', update);
+  root?.querySelectorAll('[data-color-choice]').forEach(button => {
+    button.addEventListener('click', () => {
+      if (!input) return;
+      input.value = button.dataset.colorChoice;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  });
+}
+
+function bindFontSize(item, root) {
+  const input = field(root, 'fontSize');
+  if (!input) return;
+  input.addEventListener('input', () => {
+    item.fontSize = clamp(Number(input.value) || 10, 10, 100);
+    const output = field(root, 'fontSizeLabel');
+    if (output) output.textContent = `${item.fontSize}%`;
+    const node = item.kind
+      ? document.querySelector(`[data-layer="${item.id}"]`)
+      : document.querySelector(`[data-id="${item.id}"]`);
+    const text = node?.querySelector('span');
+    if (text) text.style.fontSize = `${item.fontSize}cqh`;
   });
 }
 
@@ -1759,19 +1826,21 @@ function drawerLayer(item) {
     <label>Text</label>
     <input id="f-text" value="${attr(item.text)}">
     ${sizeFields(item, '%')}
-    <label>Color</label>
-    <input id="f-color" type="color" value="${attr(item.color || '#ffffff')}">
+    ${fontSizeFields(item, item.kind === 'cta' ? 28 : 42)}
+    ${colorFields(item.color || '#ffffff')}
     ${link}
     <div class="row">
       <button type="button" id="f-apply">Apply</button>
       <button type="button" class="ghost" id="f-del">Delete</button>
     </div>`;
-  bindColor(item, d.querySelector('#f-color'));
+  bindColor(item, field(d, 'color'), d);
+  bindFontSize(item, d);
   if (item.kind === 'cta') bindLinkFields(item, d);
   d.querySelector('#f-apply').onclick = () => {
     item.text = d.querySelector('#f-text').value;
     applySizeFields(item, d);
-    item.color = d.querySelector('#f-color').value;
+    applyFontSize(item, d);
+    item.color = field(d, 'color').value;
     if (item.kind === 'cta') applyLinkFields(item, d);
     saveLocal();
     render();

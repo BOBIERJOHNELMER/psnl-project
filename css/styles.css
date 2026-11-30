@@ -305,6 +305,16 @@ section .kill { top: 0; }
 .drawer .check { display: flex; align-items: center; gap: 8px; color: var(--text); margin-top: 12px; }
 .drawer .link-box { margin-top: 8px; padding-top: 4px; }
 .drawer input[type="range"] { padding: 0; }
+.color-palette { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 12px; }
+.drawer .color-swatch {
+  width: 30px; height: 30px; padding: 0; flex: 0 0 30px; border: 2px solid var(--line);
+  border-radius: 50%; cursor: pointer; background: var(--swatch-color);
+}
+.drawer .color-swatch[aria-pressed="true"] { outline: 2px solid var(--accent); outline-offset: 2px; }
+.advanced-color { margin: 8px 0 12px; }
+.advanced-color summary { color: var(--muted); cursor: pointer; }
+.advanced-color input[type="color"] { margin-top: 8px; }
+.drawer output { color: var(--text); font-weight: 600; }
 
 .free-text {
   position: absolute; z-index: 40; margin: 0; border: 0; background: transparent;
