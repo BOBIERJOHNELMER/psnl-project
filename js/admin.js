@@ -2072,10 +2072,17 @@ function grab(e, el, item, stage, isLayer) {
 }
 
 function paintPos(item) {
-  const el = document.querySelector(`[data-id="${item.id}"]`);
+  const el = document.querySelector(`[data-id="${item.id}"]`) || document.querySelector(`[data-layer="${item.id}"]`);
   if (!el) return;
-  el.style.left = `${item.x}%`;
-  el.style.top = `${item.y}vh`;
+  if (el.dataset.layer) {
+    el.style.left = `${item.x}%`;
+    el.style.top = `${item.y}%`;
+    el.style.width = `${item.w}%`;
+    el.style.height = `${item.h}%`;
+  } else {
+    el.style.left = `${item.x}%`;
+    el.style.top = `${item.y}vh`;
+  }
 }
 
 function resizeItem(e, el, item, stage) {
