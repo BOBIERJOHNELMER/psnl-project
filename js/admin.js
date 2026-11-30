@@ -1795,15 +1795,27 @@ async function changePassword() {
       body: JSON.stringify({ site: s.site, confirmUrl, cancelUrl })
     });
     const mailResult = await mail.json().catch(() => ({}));
-    mailed = mail.ok && mailResult.ok !== false;
+    mailed = mail.ok && mailResult.ok === true;
     if (!mailed && mailResult.error) mailError = mailResult.error;
-  } catch {}
+    else if (!mailed) mailError = `Email service returned HTTP ${mail.status}.`;
+  } catch {
+    mailError = 'Network error while contacting the email service.';
+  }
   if ($('h-pass-new')) $('h-pass-new').value = '';
   if ($('h-pass-ok')) $('h-pass-ok').value = '';
   if (mailed) {
     err.textContent = 'Authorization email sent to jebb2023-1748-13408@bicol-u.edu.ph. The password will not change, and admin sessions stay signed in, until you click Authorize in that email.';
   } else {
-    err.innerHTML = 'Email could not be sent. Open this link to authorize the change: <a href="' + confirmUrl + '" target="_blank" rel="noopener">' + confirmUrl + '</a>';
+    let requestCancelled = false;
+    try {
+      const cancel = await fetch('/api/content', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'cancel-password', token })
+      });
+      requestCancelled = cancel.ok;
+    } catch {}
+    err.textContent = `Email could not be sent: ${mailError} The password was not changed.${requestCancelled ? '' : ' The pending request could not be cancelled; contact the site administrator before retrying.'}`;
   }
 }
 
