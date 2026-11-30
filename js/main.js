@@ -267,7 +267,7 @@ function migrateHeroes(d) {
 }
 
 function migrateHero(h) {
-  if (h.layers?.length) return;
+  if (Array.isArray(h.layers)) return;
   h.layers = [
     { id: 'title', kind: 'title', text: h.title || data.site || '', x: 10, y: 36, w: 80, h: 18, color: '#ffffff' }
   ];
@@ -1348,7 +1348,7 @@ load().then(async () => {
     }
   }
   try {
-    const { initAdmin } = await import('./admin.js?v=45');
+    const { initAdmin } = await import('./admin.js?v=46');
     initAdmin();
   } catch (err) {
     console.error(err);

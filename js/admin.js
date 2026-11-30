@@ -995,6 +995,21 @@ function field(root, name) {
   return root?.querySelector(`[data-f="${name}"]`);
 }
 
+function sizeFields(item, heightUnit = 'vh', heightMax = 400) {
+  return `
+    <label>Width (%)</label>
+    <input data-f="width" type="number" min="2" max="100" step="1" value="${Math.round(Number(item.w) || 2)}">
+    <label>Height (${heightUnit})</label>
+    <input data-f="height" type="number" min="2" max="${heightMax}" step="1" value="${Math.round(Number(item.h) || 2)}">`;
+}
+
+function applySizeFields(item, root, heightMax = 400) {
+  const width = field(root, 'width');
+  const height = field(root, 'height');
+  if (width) item.w = clamp(Number(width.value) || 2, 2, 100);
+  if (height) item.h = clamp(Number(height.value) || 2, 2, heightMax);
+}
+
 function openSelectionDrawer() {
   const d = $('drawer');
   if (!d || !isEditing()) return;
@@ -1039,6 +1054,7 @@ function fieldsHtml(item) {
     return `
       <label>Title</label>
       <input data-f="text" value="${attr(item.title || '')}" placeholder="Press kit, resume, lookbook">
+      ${sizeFields(item)}
       <label>File</label>
       <div class="nav-logo-preview">${has ? `<span>${attr(item.fileName || 'File ready')} · saved</span>` : '<span>No file yet</span>'}</div>
       <div class="row">
@@ -1075,6 +1091,7 @@ function fieldsHtml(item) {
   const link = (item.type === 'text' || item.type === 'shape') ? '' : linkFields(item);
   return `
     ${name}
+    ${sizeFields(item)}
     ${shapePick}
     <label>Color</label>
     <input data-f="color" type="color" value="${attr(colorVal)}">
@@ -1083,6 +1100,7 @@ function fieldsHtml(item) {
 }
 
 function applyFields(item, root) {
+  applySizeFields(item, root);
   const textEl = field(root, 'text');
   if (textEl) {
     if (item.type === 'text') item.body = textEl.value;
@@ -1210,6 +1228,7 @@ function drawerFile(item) {
       <button type="button" id="f-imp">Import</button>
       <button type="button" class="ghost" id="f-rm">Remove</button>
     </div>
+    ${sizeFields(item)}
     <p class="err" style="color:var(--muted)">Viewers can open this file on the page and download it. Import PDF, photo, video, or any other file.</p>
     <div class="row">
       <button type="button" id="f-apply">Apply</button>
@@ -1236,6 +1255,7 @@ function drawerFile(item) {
     e.preventDefault();
     e.stopPropagation();
     item.title = d.querySelector('#f-text').value.trim() || item.fileName || 'File';
+    applySizeFields(item, d);
     saveLocal();
     render().then(() => choose(item.id, false));
   };
@@ -1666,6 +1686,7 @@ function drawerLayer(item) {
     <h3>Hero ${item.kind === 'cta' ? 'button' : 'text'}</h3>
     <label>Text</label>
     <input id="f-text" value="${attr(item.text)}">
+    ${sizeFields(item, '%')}
     <label>Color</label>
     <input id="f-color" type="color" value="${attr(item.color || '#ffffff')}">
     ${link}
@@ -1677,6 +1698,7 @@ function drawerLayer(item) {
   if (item.kind === 'cta') bindLinkFields(item, d);
   d.querySelector('#f-apply').onclick = () => {
     item.text = d.querySelector('#f-text').value;
+    applySizeFields(item, d);
     item.color = d.querySelector('#f-color').value;
     if (item.kind === 'cta') applyLinkFields(item, d);
     saveLocal();
