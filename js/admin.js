@@ -136,7 +136,8 @@ export function initAdmin() {
       e.preventDefault();
       e.stopPropagation();
       const hit = e.target.closest('.box, .free-text, .btn-item, .file-card, .shape-item');
-      if (hit?.dataset.id) choose(hit.dataset.id, addKey(e));
+      if (hit?.dataset.id && !picked.has(hit.dataset.id)) choose(hit.dataset.id, addKey(e));
+      skipClickUntil = 0;
       return;
     }
     const kill = e.target.closest('.kill');
@@ -146,7 +147,7 @@ export function initAdmin() {
       removeThing(kill.dataset.kill, kill.dataset.killLayer);
       return;
     }
-    if (hitPath(e, '.admin-bar, .sel-bar, .drawer, .modal, .hero-tools, .handle')) return;
+    if (hitPath(e, '.admin-bar, .sel-bar, .drawer, .drawer-resizer, .modal, .hero-tools, .handle')) return;
     if (imageEdit && !e.target.closest('.img-edit')) {
       endImageCrop();
       return;
@@ -292,7 +293,7 @@ export function initAdmin() {
   };
   document.addEventListener('pointerdown', e => {
     if (!isEditing()) return;
-    if (e.target.closest('.kill, .admin-bar, .sel-bar, .drawer, .modal, .nav')) return;
+    if (e.target.closest('.kill, .admin-bar, .sel-bar, .drawer, .drawer-resizer, .modal, .nav')) return;
     const heroMove = e.target.closest('.hero-move');
     if (heroMove) {
       e.preventDefault();

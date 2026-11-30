@@ -1348,7 +1348,7 @@ load().then(async () => {
     }
   }
   try {
-    const { initAdmin } = await import('./admin.js?v=47');
+    const { initAdmin } = await import('./admin.js?v=48');
     initAdmin();
   } catch (err) {
     console.error(err);
