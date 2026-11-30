@@ -3,7 +3,7 @@ import {
   IDB_LOGO, putLogoFile, getLogoFile, delLogoFile,
   putMedia, getMedia, delMedia, resetHeroPlay, HERO_H, contentBottom, photoStyle,
   overlap, findSpot, go, isSolid, packOf, pushHits, forceAdminLogout
-} from './main.js';
+} from './main.js?v=43';
 
 let picked = new Set();
 let cropItem;
@@ -14,35 +14,77 @@ let imageEdit = null;
 let pendingPhotoDrop = null;
 let storePhotoUrls = [];
 
+function openAdminLogin() {
+  if (isAdmin()) return;
+  const modal = $('login-modal');
+  if (!modal || !modal.hidden) return;
+  $('login-err').hidden = true;
+  $('login-pass').value = '';
+  modal.hidden = false;
+  $('login-pass').focus();
+}
+
 export function initAdmin() {
-  /* ---- Secret admin shortcut: Ctrl + Z + ArrowRight ---- */
-  const heldKeys = new Set();
+  /* Hold Ctrl and press Z and Right Arrow, in either order. */
+  const chord = { z: false, right: false };
+  const isZ = e => e.code === 'KeyZ' || e.key === 'z' || e.key === 'Z';
+  const isRight = e => e.code === 'ArrowRight' || e.key === 'ArrowRight';
+  const typingIn = e => e.target?.closest?.('input, textarea, [contenteditable="true"]');
   document.addEventListener('keydown', e => {
-    heldKeys.add(e.key);
-    if (heldKeys.has('Control') && heldKeys.has('z') && e.key === 'ArrowRight') {
+    if (e.repeat || typingIn(e)) return;
+    const ctrl = e.ctrlKey || e.metaKey;
+    if (!ctrl) {
+      chord.z = false;
+      chord.right = false;
+      return;
+    }
+    if (isZ(e)) {
+      chord.z = true;
       e.preventDefault();
-      if (isAdmin()) return;
-      $('login-err').hidden = true;
-      $('login-modal').hidden = false;
-      $('login-pass').focus();
+    }
+    if (isRight(e)) chord.right = true;
+    if (!(chord.z && chord.right)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    chord.z = false;
+    chord.right = false;
+    openAdminLogin();
+  });
+  document.addEventListener('keyup', e => {
+    if (isZ(e)) chord.z = false;
+    if (isRight(e)) chord.right = false;
+    if (e.key === 'Control' || e.key === 'Meta') {
+      chord.z = false;
+      chord.right = false;
     }
   });
-  document.addEventListener('keyup', e => { heldKeys.delete(e.key); });
-  window.addEventListener('blur', () => { heldKeys.clear(); });
+  window.addEventListener('blur', () => {
+    chord.z = false;
+    chord.right = false;
+  });
   $('login-cancel').onclick = () => { $('login-modal').hidden = true; };
   $('login-form').onsubmit = async e => {
     e.preventDefault();
     const pass = String($('login-pass').value || '').trim();
-    let livePass = '';
     let liveVersion = 0;
+    let ok = false;
     try {
-      const r = await fetch('/api/content', { cache: 'no-store' });
-      const live = r.ok ? await r.json() : null;
-      livePass = live?.password ? String(live.password).trim() : '';
-      liveVersion = Number(live?.authVersion || 0);
-    } catch {}
-    const localPass = String(getData()?.password || '').trim();
-    const ok = !!(pass && (livePass ? pass === livePass : pass === localPass));
+      const r = await fetch('/api/content', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        cache: 'no-store',
+        body: JSON.stringify({ action: 'login', password: pass })
+      });
+      const live = await r.json().catch(() => ({}));
+      if (r.ok && live.ok) {
+        ok = true;
+        liveVersion = Number(live.authVersion || 0);
+      } else if (r.status === 404) {
+        ok = !!(pass && pass === String(getData()?.password || '').trim());
+      }
+    } catch {
+      ok = !!(pass && pass === String(getData()?.password || '').trim());
+    }
     if (!ok) {
       $('login-err').hidden = false;
       return;
@@ -1671,6 +1713,7 @@ function drawerHero() {
     <input id="h-pass-new" type="password" placeholder="New password" autocomplete="new-password">
     <input id="h-pass-ok" type="password" placeholder="Confirm new password" autocomplete="new-password">
     <p class="err" id="h-pass-err" hidden></p>
+    <p class="err" style="color:var(--muted)">Changing the password sends an authorization email to jebb2023-1748-13408@bicol-u.edu.ph. The password stays the same until that email is confirmed. Confirming also logs every admin session out of the site.</p>
     <div class="row"><button type="button" id="h-pass">Change password</button></div>
     <div class="row"><button type="button" id="h-apply">Apply</button></div>`;
   d.querySelector('#h-dark').onclick = () => { setTheme('dark'); drawerHero(); };
@@ -1743,14 +1786,25 @@ async function changePassword() {
   }
   const confirmUrl = location.origin + '/?pw_action=confirm&pw_token=' + encodeURIComponent(token);
   const cancelUrl = location.origin + '/?pw_action=cancel&pw_token=' + encodeURIComponent(token);
+  let mailed = false;
+  let mailError = '';
   try {
-    await fetch('/api/notify-password', {
+    const mail = await fetch('/api/notify-password', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ site: s.site, confirmUrl, cancelUrl })
     });
+    const mailResult = await mail.json().catch(() => ({}));
+    mailed = mail.ok && mailResult.ok !== false;
+    if (!mailed && mailResult.error) mailError = mailResult.error;
   } catch {}
-  err.textContent = 'Authorization email sent to jebb2023-1748-13408@bicol-u.edu.ph. The password will not change until you click "Authorize" in that email.';
+  if ($('h-pass-new')) $('h-pass-new').value = '';
+  if ($('h-pass-ok')) $('h-pass-ok').value = '';
+  if (mailed) {
+    err.textContent = 'Authorization email sent to jebb2023-1748-13408@bicol-u.edu.ph. The password will not change, and admin sessions stay signed in, until you click Authorize in that email.';
+  } else {
+    err.innerHTML = 'Email could not be sent. Open this link to authorize the change: <a href="' + confirmUrl + '" target="_blank" rel="noopener">' + confirmUrl + '</a>';
+  }
 }
 
 async function notifyPassword() {}
