@@ -402,8 +402,7 @@ body.is-admin .brand, body.is-admin .links a { outline: 1px dashed #fff2; outlin
 .err { color: #ff6b6b; font-size: 13px; }
 .drawer {
   position: fixed; top: var(--nav-h); right: 0; left: auto; z-index: 50; height: calc(100vh - var(--nav-h));
-  overflow: auto; width: min(360px, 92vw);
-}
+  overflow: auto; width: min(360px, 92vw); resize: horizontal; min-width: 260px; max-width: 92vw; }
 .drawer.drawer-left { left: 0; right: auto; }
 .drawer.drawer-right { right: 0; left: auto; }
 .drawer-chrome {
