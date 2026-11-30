@@ -23,20 +23,29 @@ export default async function handler(req, res) {
   const results = [];
   for (const to of TO) {
     try {
-      const r = await fetch('https://formsubmit.co/ajax/' + encodeURIComponent(to), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify({
+       const r = await fetch('https://formsubmit.co/ajax/' + encodeURIComponent(to), {
+         method: 'POST',
+         headers: { 'Content-Type': 'application/json', Accept: 'application/json', Origin: 'https://psnl-project.vercel.app', Referer: 'https://psnl-project.vercel.app/' },
+         body: JSON.stringify({
           _subject: `${site}: Authorize admin password change`,
+          _template: 'box',
+          _captcha: 'false',
           message,
           authorize_link: confirmUrl,
           cancel_link: cancelUrl
         })
       });
-      results.push({ to, status: r.status });
+      const data = await r.json().catch(() => ({}));
+      const success = r.ok && String(data.success) !== 'false';
+      results.push({ to, status: r.status, success, message: data.message || '' });
     } catch (err) {
-      results.push({ to, error: String(err) });
+      results.push({ to, success: false, error: String(err) });
     }
   }
-  return res.status(200).json({ ok: true, results });
+  const ok = results.some(item => item.success);
+  return res.status(ok ? 200 : 502).json({
+    ok,
+    error: ok ? '' : 'The authorization email could not be sent. The password was not changed.',
+    results
+  });
 }
