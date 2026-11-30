@@ -206,6 +206,10 @@ export function initAdmin() {
       removeHeroBanner(e.target.getAttribute('data-hero-del') || hid);
       return;
     }
+    if (e.target.closest('[data-kill-layer]')) {
+      removeThing(null, e.target.getAttribute('data-kill-layer'));
+      return;
+    }
     if (e.target.closest('.hero-move')) return;
     const layer = e.target.closest('[data-layer]');
     if (layer) selectLayer(layer.dataset.layer);
