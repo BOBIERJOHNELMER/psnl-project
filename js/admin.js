@@ -3,7 +3,7 @@ import {
   IDB_LOGO, putLogoFile, getLogoFile, delLogoFile,
   putMedia, getMedia, delMedia, resetHeroPlay, HERO_H, contentBottom, photoStyle,
   overlap, findSpot, go, isSolid, packOf, pushHits, forceAdminLogout
-} from './main.js?v=57';
+} from './main.js?v=58';
 
 let picked = new Set();
 let cropItem;
@@ -146,7 +146,7 @@ export function initAdmin() {
     if (Date.now() < skipClickUntil) {
       e.preventDefault();
       e.stopPropagation();
-      const hit = e.target.closest('.box, .free-text, .btn-item, .file-card, .shape-item, .marquee-item');
+      const hit = e.target.closest('.page-background, .box, .free-text, .btn-item, .file-card, .shape-item, .marquee-item');
       if (hit?.dataset.id && !picked.has(hit.dataset.id)) choose(hit.dataset.id, addKey(e));
       const item = hit?.dataset.id && pageData().items.find(i => i.id === hit.dataset.id);
       if (item?.type === 'marquee') drawerMarquee(item);
@@ -171,7 +171,7 @@ export function initAdmin() {
       drawerNav(e.target.closest('[data-nav]')?.dataset.nav);
       return;
     }
-    const hit = e.target.closest('.box, .free-text, .btn-item, .file-card, .shape-item, .marquee-item');
+    const hit = e.target.closest('.page-background, .box, .free-text, .btn-item, .file-card, .shape-item, .marquee-item');
     if (hit) {
       if (e.target.closest('.file-actions')) return;
       e.preventDefault();
@@ -260,7 +260,7 @@ export function initAdmin() {
     const file = bf.files[0];
     bf.value = '';
     if (!file || !cropItem || !file.type.startsWith('image/')) return;
-    cropItem.photo = await fileToData(file);
+    cropItem.photo = cropItem.type === 'background' ? await compressPhoto(file) : await fileToData(file);
     cropItem.zoom = 1.2;
     cropItem.px = 50;
     cropItem.py = 50;
@@ -353,11 +353,12 @@ export function initAdmin() {
       panImage(e, imageEdit.item, cropBox);
       return;
     }
-    const hit = e.target.closest('.box, .free-text, .btn-item, .file-card, .shape-item, .marquee-item');
+    const hit = e.target.closest('.page-background, .box, .free-text, .btn-item, .file-card, .shape-item, .marquee-item');
     if (!hit) return;
     if (e.target.closest('.file-actions')) return;
     const item = pageData().items.find(i => i.id === hit.dataset.id);
     if (!item) return;
+    if (item.type === 'background') return;
     const stage = ($('site') || $('stage')).getBoundingClientRect();
     const add = addKey(e);
     if (e.target.closest('.handle')) {
@@ -396,6 +397,8 @@ export function initAdmin() {
     if (z) z.value = item.zoom;
   }, { passive: false });
   bindDrawerChrome();
+  bindPanelDragging($('admin-bar'), 'adminToolbar');
+  bindPanelDragging($('sel-bar'), 'selectionPanel');
 }
 
 const actions = {
@@ -403,6 +406,28 @@ const actions = {
     $('admin-bar').classList.toggle('add-open');
   },
   box() { addItem({ type: 'box', w: 22, h: 22, text: 'Box', href: '/', linkOn: false, photo: '', zoom: 1, px: 50, py: 50 }); },
+  background() {
+    let item = pageData().items.find(i => i.type === 'background');
+    if (!item) {
+      item = {
+        id: uid(),
+        type: 'background',
+        color: '#ffffff',
+        photo: '',
+        topInset: 0,
+        rightInset: 0,
+        bottomInset: 0,
+        leftInset: 0
+      };
+      pageData().items.unshift(item);
+      saveLocal();
+    }
+    closeAdd();
+    render().then(() => {
+      choose(item.id, false);
+      drawerItem(item);
+    });
+  },
   button() { addItem({ type: 'button', w: 16, h: 7, text: 'Button', href: '/', linkOn: true, color: '#e3292e' }); },
   text() { addItem({ type: 'text', w: 28, h: 8, body: 'Text', color: '#ffffff' }); },
   section() {
@@ -415,9 +440,10 @@ const actions = {
   nav() { closeAdd(); drawerNav(); },
   panel() { closeAdd(); openSelectionDrawer(); },
   group() {
-    if (picked.size < 2) return;
+    const items = pageData().items.filter(i => picked.has(i.id));
+    if (items.length < 2 || items.some(i => i.type === 'background')) return;
     const gid = uid();
-    pageData().items.forEach(i => { if (picked.has(i.id)) i.group = gid; });
+    items.forEach(i => { i.group = gid; });
     saveLocal();
     keepDrawer();
     openSelectionDrawer();
@@ -1055,7 +1081,7 @@ function relatedIds(id) {
 }
 
 function paintSelection() {
-  document.querySelectorAll('.box, .free-text, .btn-item, .file-card, .shape-item, .marquee-item, .hero-layer').forEach(b => {
+  document.querySelectorAll('.page-background, .box, .free-text, .btn-item, .file-card, .shape-item, .marquee-item, .hero-layer').forEach(b => {
     b.classList.toggle('selected', picked.has(b.dataset.id));
   });
 }
@@ -1065,8 +1091,10 @@ function updateSelBar() {
   if (!bar) return;
   const n = picked.size;
   bar.hidden = !isEditing() || n < 1;
+  if (!bar.hidden) applySavedPanelPosition(bar, 'selectionPanel');
   const groupBtn = $('sel-group');
-  if (groupBtn) groupBtn.hidden = n < 2;
+  const selectedItems = pageData().items.filter(i => picked.has(i.id));
+  if (groupBtn) groupBtn.hidden = n < 2 || selectedItems.some(i => i.type === 'background');
   const grouped = pageData().items.some(i => picked.has(i.id) && i.group);
   const un = $('sel-ungroup');
   if (un) un.hidden = !grouped;
@@ -1147,6 +1175,7 @@ function choose(id, add) {
 }
 
 function typeLabel(item) {
+  if (item.type === 'background') return 'Background';
   if (item.type === 'button') return 'Button';
   if (item.type === 'text') return 'Text';
   if (item.type === 'shape') return 'Shape';
@@ -1162,6 +1191,24 @@ function itemHeading(item, i) {
 }
 
 function fieldsHtml(item) {
+  if (item.type === 'background') {
+    return `
+      ${colorFields(item.color || '#ffffff')}
+      <label>Background image</label>
+      <div class="nav-logo-preview">${item.photo ? '<span>Image ready</span>' : '<span>Full-page color background</span>'}</div>
+      <div class="row">
+        <button type="button" data-f="imp">Import image</button>
+        <button type="button" class="ghost" data-f="rm">Remove image</button>
+      </div>
+      <label>Top inset (vh)</label>
+      <input data-f="topInset" type="number" min="0" max="100" step="1" value="${Number(item.topInset) || 0}">
+      <label>Right inset (%)</label>
+      <input data-f="rightInset" type="number" min="0" max="50" step="1" value="${Number(item.rightInset) || 0}">
+      <label>Bottom inset (vh)</label>
+      <input data-f="bottomInset" type="number" min="0" max="100" step="1" value="${Number(item.bottomInset) || 0}">
+      <label>Left inset (%)</label>
+      <input data-f="leftInset" type="number" min="0" max="50" step="1" value="${Number(item.leftInset) || 0}">`;
+  }
   if (item.type === 'marquee') return '<p class="err" style="color:var(--muted)">Open this marquee individually to edit its contents.</p>';
   if (item.type === 'file') {
     const has = !!item.fileId;
@@ -1219,6 +1266,15 @@ function fieldsHtml(item) {
 function applyFields(item, root) {
   applySizeFields(item, root);
   applyFontSize(item, root);
+  if (item.type === 'background') {
+    const color = field(root, 'color');
+    if (color) item.color = color.value;
+    ['topInset', 'rightInset', 'bottomInset', 'leftInset'].forEach(key => {
+      const input = field(root, key);
+      if (input) item[key] = clamp(Number(input.value) || 0, 0, key === 'leftInset' || key === 'rightInset' ? 50 : 100);
+    });
+    return;
+  }
   const textEl = field(root, 'text');
   if (textEl) {
     if (item.type === 'text') item.body = textEl.value;
@@ -1240,8 +1296,10 @@ function applyFields(item, root) {
 
 function bindFields(item, root) {
   bindColor(item, field(root, 'color'), root);
-  bindFontSize(item, root);
-  bindLinkFields(item, root);
+  if (item.type !== 'background') {
+    bindFontSize(item, root);
+    bindLinkFields(item, root);
+  }
   const live = () => {
     const el = document.querySelector(`.tile[data-id="${item.id}"] img`);
     if (el) el.style.cssText = photoStyle(item);
@@ -1666,6 +1724,68 @@ function hitPath(e, sel) {
   return path.some(n => n instanceof Element && n.matches(sel));
 }
 
+function applyPanelPosition(panel, key, left, top) {
+  const width = panel.getBoundingClientRect().width || panel.offsetWidth;
+  const height = panel.getBoundingClientRect().height || panel.offsetHeight;
+  const x = clamp(left, 0, Math.max(0, window.innerWidth - width));
+  const y = clamp(top, 0, Math.max(0, window.innerHeight - height));
+  panel.style.left = `${x}px`;
+  panel.style.top = `${y}px`;
+  panel.style.right = 'auto';
+  panel.style.bottom = 'auto';
+  panel.style.transform = 'none';
+  sessionStorage.setItem(`${key}X`, String(Math.round(x)));
+  sessionStorage.setItem(`${key}Y`, String(Math.round(y)));
+}
+
+function applySavedPanelPosition(panel, key) {
+  const left = sessionStorage.getItem(`${key}X`);
+  const top = sessionStorage.getItem(`${key}Y`);
+  if (panel.hidden || left === null || top === null) return;
+  applyPanelPosition(panel, key, Number(left), Number(top));
+}
+
+function clearPanelPosition(panel) {
+  ['left', 'top', 'right', 'bottom', 'transform'].forEach(property => panel.style.removeProperty(property));
+}
+
+function bindPanelDragging(panel, key, enabled = () => true) {
+  if (!panel || panel.dataset.dragBound === 'true') return;
+  if (!panel.querySelector('.panel-drag-handle')) return;
+  panel.dataset.dragBound = 'true';
+  if (key !== 'drawerPanel') applySavedPanelPosition(panel, key);
+  new MutationObserver(() => {
+    if (!panel.hidden && (key !== 'drawerPanel' || drawerSide() === 'top')) {
+      applySavedPanelPosition(panel, key);
+    }
+  }).observe(panel, { attributes: true, attributeFilter: ['hidden'] });
+  panel.addEventListener('pointerdown', e => {
+    if (e.button !== 0 || !e.target.closest('.panel-drag-handle') || !enabled()) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const rect = panel.getBoundingClientRect();
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const move = ev => applyPanelPosition(panel, key, rect.left + ev.clientX - startX, rect.top + ev.clientY - startY);
+    const finish = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', finish);
+      window.removeEventListener('pointercancel', finish);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', finish);
+    window.addEventListener('pointercancel', finish);
+  });
+  window.addEventListener('resize', () => {
+    if (panel.hidden) return;
+    const left = sessionStorage.getItem(`${key}X`);
+    const top = sessionStorage.getItem(`${key}Y`);
+    if (left !== null && top !== null && (key !== 'drawerPanel' || drawerSide() === 'top')) {
+      applyPanelPosition(panel, key, Number(left), Number(top));
+    }
+  });
+}
+
 function hideDrawer() {
   const d = $('drawer');
   if (!d) return;
@@ -1675,7 +1795,8 @@ function hideDrawer() {
 }
 
 function drawerSide() {
-  return sessionStorage.getItem('drawerSide') === 'left' ? 'left' : 'right';
+  const saved = sessionStorage.getItem('drawerSide');
+  return saved === 'left' || saved === 'top' ? saved : 'right';
 }
 
 function applyDrawerSide() {
@@ -1684,12 +1805,23 @@ function applyDrawerSide() {
   const side = drawerSide();
   d.classList.toggle('drawer-left', side === 'left');
   d.classList.toggle('drawer-right', side === 'right');
+  d.classList.toggle('drawer-top', side === 'top');
+  $('sel-bar')?.classList.toggle('drawer-open', side === 'top' && !d.hidden);
   d.querySelectorAll('[data-drawer-side]').forEach(btn => {
     btn.classList.toggle('ghost', btn.getAttribute('data-drawer-side') !== side);
   });
   const grip = $('drawer-resizer');
   if (!grip) return;
-  grip.hidden = d.hidden;
+  grip.hidden = d.hidden || side === 'top';
+  if (side === 'top') {
+    d.style.removeProperty('width');
+    if (!d.hidden && d.dataset.topPositionApplied !== 'true') {
+      applySavedPanelPosition(d, 'drawerPanel');
+      d.dataset.topPositionApplied = 'true';
+    }
+    return;
+  }
+  d.dataset.topPositionApplied = 'false';
   if (!d.hidden) {
     const rect = d.getBoundingClientRect();
     grip.style.left = `${(side === 'right' ? rect.left : rect.right) - 6}px`;
@@ -1698,8 +1830,16 @@ function applyDrawerSide() {
 }
 
 function setDrawerSide(side) {
-  sessionStorage.setItem('drawerSide', side === 'left' ? 'left' : 'right');
+  const next = side === 'left' || side === 'top' ? side : 'right';
+  const previous = drawerSide();
+  const d = $('drawer');
+  if (previous === 'top' && next !== 'top' && d) clearPanelPosition(d);
+  sessionStorage.setItem('drawerSide', next);
   applyDrawerSide();
+  if (next !== 'top') {
+    const width = Number(sessionStorage.getItem('drawerWidth'));
+    if (width > 0) setDrawerWidth(width);
+  }
 }
 
 function setDrawerWidth(width) {
@@ -1769,12 +1909,15 @@ function ensureDrawerChrome() {
     bar.className = 'drawer-chrome';
     const side = drawerSide();
     bar.innerHTML = `<div class="row">
+      <button type="button" class="panel-drag-handle" aria-label="Move editor panel" title="Drag to move"></button>
       <button type="button" class="${side === 'left' ? '' : 'ghost'}" data-drawer-side="left">Left</button>
       <button type="button" class="${side === 'right' ? '' : 'ghost'}" data-drawer-side="right">Right</button>
+      <button type="button" class="${side === 'top' ? '' : 'ghost'}" data-drawer-side="top">Top</button>
       <button type="button" class="ghost" data-drawer-close>Close</button>
     </div>`;
     d.prepend(bar);
   }
+  bindPanelDragging(d, 'drawerPanel', () => drawerSide() === 'top');
 }
 
 function bindDrawerChrome() {
@@ -1782,8 +1925,9 @@ function bindDrawerChrome() {
   if (!d) return;
   ensureDrawerChrome();
   const savedWidth = Number(sessionStorage.getItem('drawerWidth'));
-  if (savedWidth > 0) setDrawerWidth(savedWidth);
+  if (savedWidth > 0 && drawerSide() !== 'top') setDrawerWidth(savedWidth);
   applyDrawerSide();
+  if (drawerSide() === 'top') applySavedPanelPosition(d, 'drawerPanel');
   d.addEventListener('click', e => {
     const close = e.target.closest('[data-drawer-close]');
     if (close) {
@@ -2023,7 +2167,7 @@ function findLayer(id) {
 
 function selectLayer(id) {
   picked.clear();
-  document.querySelectorAll('.box, .free-text, .btn-item, .shape-item, .file-card, .marquee-item').forEach(b => b.classList.remove('selected'));
+  document.querySelectorAll('.page-background, .box, .free-text, .btn-item, .shape-item, .file-card, .marquee-item').forEach(b => b.classList.remove('selected'));
   document.querySelectorAll('.hero-layer').forEach(b => b.classList.toggle('selected', b.dataset.layer === id));
   const found = findLayer(id);
   if (found) drawerLayer(found.layer);

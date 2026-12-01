@@ -153,13 +153,23 @@ body.is-admin .hero-move { display: block; }
 .hero-tools .ghost { background: #0008; }
 body.is-admin .hero { outline: 1px dashed #fff3; outline-offset: -8px; }
 
-.page { padding: 96px 4vw 80px; min-height: 40vh; }
+.page { position: relative; padding: 96px 4vw 80px; min-height: 40vh; }
 .page.home {
   padding: 0 4vw 80px; position: relative; z-index: 2;
   min-height: calc(100vh - var(--nav-h));
   pointer-events: none;
 }
 .page.home .flow, .page.home .stage > * { pointer-events: auto; }
+.page-background {
+  position: absolute; z-index: 1; overflow: hidden; background-position: center; background-size: cover;
+  pointer-events: none;
+}
+body.is-admin .page-background { pointer-events: auto; }
+.page-background-image {
+  position: absolute; inset: 0; width: 100%; height: 100%; max-width: none;
+  object-fit: cover; object-position: center;
+}
+.page-background.selected { outline: 2px dashed var(--accent); outline-offset: -2px; }
 .flow { max-width: 900px; margin: 0 auto 40px; position: relative; z-index: 6; }
 .flow h2 { font-size: 32px; font-weight: 500; margin: 0 0 8px; }
 .flow p, .text-block { margin: 0; color: var(--muted); white-space: pre-wrap; }
@@ -418,6 +428,12 @@ body.is-admin .file-actions, body.is-admin .file-actions * { cursor: pointer; to
   background: #111e; border: 1px solid var(--line); padding: 8px; border-radius: 10px;
   backdrop-filter: blur(8px);
 }
+.panel-drag-handle {
+  flex: 0 0 24px; width: 24px; min-width: 24px; height: 32px; padding: 0 !important;
+  cursor: move; touch-action: none;
+  background:
+    radial-gradient(circle, #aaa 1.2px, transparent 1.6px) 2px 6px / 7px 7px repeat !important;
+}
 .admin-row, .admin-tools, .add-extend {
   display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
 }
@@ -438,12 +454,13 @@ body.is-owner .admin-bar:not([hidden]) { display: flex; }
 body.is-admin .nav { bottom: auto; }
 body.is-admin .brand, body.is-admin .links a { outline: 1px dashed #fff2; outline-offset: 4px; cursor: pointer; }
 .sel-bar {
-  position: fixed; left: 50%; bottom: 72px; transform: translateX(-50%);
+  position: fixed; left: 50%; top: calc(var(--nav-h) + 10px); bottom: auto; transform: translateX(-50%);
   z-index: 46; display: flex; gap: 8px; align-items: center;
   background: #111e; border: 1px solid var(--line); padding: 8px; border-radius: 10px;
   backdrop-filter: blur(8px);
 }
 .sel-bar[hidden] { display: none !important; }
+.sel-bar.drawer-open { display: none !important; }
 .sel-bar button {
   background: #1c1c1c; color: #fff; border: 1px solid var(--line);
   border-radius: 8px; padding: 8px 12px;
@@ -479,6 +496,12 @@ body.is-admin .brand, body.is-admin .links a { outline: 1px dashed #fff2; outlin
   overflow: auto; width: min(360px, 92vw); min-width: 260px; max-width: 92vw; }
 .drawer.drawer-left { left: 0; right: auto; }
 .drawer.drawer-right { right: 0; left: auto; }
+.drawer.drawer-top {
+  left: 50%; right: auto; top: calc(var(--nav-h) + 12px); transform: translateX(-50%);
+  width: min(920px, calc(100vw - 24px)); min-width: min(260px, calc(100vw - 24px));
+  max-width: calc(100vw - 24px); height: auto; max-height: calc(100vh - var(--nav-h) - 24px);
+}
+.drawer-top .drawer-chrome .row { justify-content: flex-start; }
 .drawer-resizer {
   position: fixed; top: var(--nav-h); bottom: 0; width: 12px; z-index: 51;
   cursor: ew-resize; touch-action: none; user-select: none;

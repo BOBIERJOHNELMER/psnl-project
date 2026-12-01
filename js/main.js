@@ -35,7 +35,7 @@ function sessionStale(live) {
 }
 export const isTile = i => i.type === 'box' || i.type === 'button' || i.type === 'shape';
 export const isSolid = i => i && (i.type === 'box' || i.type === 'button' || i.type === 'file' || i.type === 'shape' || i.type === 'marquee');
-export const isCanvas = i => isSolid(i) || i?.type === 'text';
+export const isCanvas = i => isSolid(i) || i?.type === 'text' || i?.type === 'background';
 
 const GAP = 1.2;
 
@@ -422,7 +422,7 @@ async function publishHostedFiles(payload) {
           } catch {}
         }
       }
-      if ((item.type === 'box' || item.type === 'shape') && typeof item.photo === 'string' && item.photo.startsWith('data:')) {
+      if ((item.type === 'box' || item.type === 'shape' || item.type === 'background') && typeof item.photo === 'string' && item.photo.startsWith('data:')) {
         try {
           const file = dataUrlToFile(item.photo, item.id + '.jpg');
           const url = await uploadLiveFile(`psnl/photo/${item.id}.jpg`, file, password);
@@ -875,6 +875,7 @@ async function items() {
   const app = $('app');
   const list = pageData().items;
   list.forEach(place);
+  const background = list.find(i => i.type === 'background');
   const flow = list.filter(i => i.type === 'section').map(itemMarkup).join('');
   const canvas = list.filter(i => i.type === 'box' || i.type === 'text' || i.type === 'button' || i.type === 'file' || i.type === 'shape' || i.type === 'marquee').map(itemMarkup).join('');
   const bottom = Math.max(100, contentBottom() + 10, 100);
@@ -883,6 +884,7 @@ async function items() {
   const site = $('site');
   if (site) site.style.minHeight = page === 'home' ? `max(calc(100vh - var(--nav-h)), ${bottom}vh)` : '';
   app.innerHTML = `
+    ${background ? itemMarkup(background) : ''}
     <div class="flow">${flow}</div>
     <div class="stage" id="stage" style="min-height:${bottom}vh">${canvas}</div>`;
   fillMarquees(app);
@@ -962,6 +964,14 @@ function fitMarqueeText(item, group) {
 }
 
 function place(i) {
+  if (i.type === 'background') {
+    if (!i.color) i.color = '#ffffff';
+    if (i.photo == null) i.photo = '';
+    ['topInset', 'rightInset', 'bottomInset', 'leftInset'].forEach(key => {
+      if (i[key] == null) i[key] = 0;
+    });
+    return;
+  }
   if (i.type === 'text') {
     if (i.x == null) i.x = 10;
     if (i.y == null) i.y = 10;
@@ -1029,6 +1039,19 @@ function itemMarkup(i) {
     </section>`;
   }
   const grouped = i.group ? ' grouped' : '';
+  if (i.type === 'background') {
+    const top = Math.max(0, Math.min(100, Number(i.topInset) || 0));
+    const right = Math.max(0, Math.min(50, Number(i.rightInset) || 0));
+    const bottom = Math.max(0, Math.min(100, Number(i.bottomInset) || 0));
+    const left = Math.max(0, Math.min(50, Number(i.leftInset) || 0));
+    const photo = i.photo && i.photo.length < 900000
+      ? `<img class="page-background-image" alt="" src="${esc(i.photo)}">`
+      : '';
+    return `<div class="page-background${grouped}" data-id="${i.id}"
+      style="top:${top}vh;right:${right}%;bottom:${bottom}vh;left:${left}%;background-color:${esc(i.color || '#ffffff')}">
+      ${photo}
+    </div>`;
+  }
   if (i.type === 'text') {
     const style = `${itemStyle(i)};color:${esc(i.color || '#fff')}`;
     const fontSize = Number(i.fontSize);
@@ -1493,7 +1516,7 @@ load().then(async () => {
     }
   }
   try {
-    const { initAdmin } = await import('./admin.js?v=57');
+    const { initAdmin } = await import('./admin.js?v=58');
     initAdmin();
   } catch (err) {
     console.error(err);

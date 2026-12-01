@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Portfolio</title>
-  <link rel="stylesheet" href="/css/styles.css?v=58">
+  <link rel="stylesheet" href="/css/styles.css?v=59">
 </head>
 <body>
   <header class="nav" id="site-nav">
@@ -45,6 +45,7 @@
 
   <aside class="admin-bar" id="admin-bar" hidden>
     <div class="admin-row">
+      <button type="button" class="panel-drag-handle" aria-label="Move toolbar" title="Drag to move"></button>
       <button type="button" data-act="toggle" id="bar-toggle">Minimize</button>
       <button type="button" data-act="preview" id="preview-toggle">View site</button>
       <div class="admin-tools">
@@ -64,11 +65,13 @@
       <button type="button" data-act="text">Add text</button>
       <button type="button" data-act="button">Add button</button>
       <button type="button" data-act="section">Add section</button>
+      <button type="button" data-act="background">Add background</button>
       <button type="button" data-act="hero-add">Add hero banner</button>
     </div>
   </aside>
 
   <div class="sel-bar" id="sel-bar" hidden>
+    <button type="button" class="panel-drag-handle" aria-label="Move edit panel" title="Drag to move"></button>
     <button type="button" data-act="panel" id="sel-panel">Edit</button>
     <button type="button" data-act="group" id="sel-group">Group</button>
     <button type="button" data-act="ungroup" id="sel-ungroup">Ungroup</button>
@@ -109,6 +112,6 @@
   <input id="tpl-photo-file" type="file" accept="image/*" multiple hidden>
   <input id="marquee-file" type="file" accept="image/*" multiple hidden>
 
-  <script type="module" src="/js/main.js?v=57"></script>
+  <script type="module" src="/js/main.js?v=58"></script>
 </body>
 </html>
