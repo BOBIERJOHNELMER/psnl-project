@@ -3,7 +3,7 @@ import {
   IDB_LOGO, putLogoFile, getLogoFile, delLogoFile,
   putMedia, getMedia, delMedia, resetHeroPlay, HERO_H, contentBottom, photoStyle,
   overlap, findSpot, go, isSolid, packOf, pushHits, forceAdminLogout
-} from './main.js?v=61';
+} from './main.js?v=62';
 
 let picked = new Set();
 let cropItem;
@@ -1756,8 +1756,10 @@ function hitPath(e, sel) {
 function applyPanelPosition(panel, key, left, top) {
   const width = panel.getBoundingClientRect().width || panel.offsetWidth;
   const height = panel.getBoundingClientRect().height || panel.offsetHeight;
-  const x = clamp(left, 0, Math.max(0, window.innerWidth - width));
-  const y = clamp(top, 0, Math.max(0, window.innerHeight - height));
+  const viewportWidth = document.documentElement.clientWidth || window.innerWidth;
+  const viewportHeight = document.documentElement.clientHeight || window.innerHeight;
+  const x = clamp(left, 0, Math.max(0, viewportWidth - width));
+  const y = clamp(top, 0, Math.max(0, viewportHeight - height));
   panel.style.left = `${x}px`;
   panel.style.top = `${y}px`;
   panel.style.right = 'auto';
@@ -1765,6 +1767,19 @@ function applyPanelPosition(panel, key, left, top) {
   panel.style.transform = 'none';
   sessionStorage.setItem(`${key}X`, String(Math.round(x)));
   sessionStorage.setItem(`${key}Y`, String(Math.round(y)));
+}
+
+function keepPanelInViewport(panel, key) {
+  if (panel.hidden) return;
+  const rect = panel.getBoundingClientRect();
+  const viewportWidth = document.documentElement.clientWidth || window.innerWidth;
+  const viewportHeight = document.documentElement.clientHeight || window.innerHeight;
+  const margin = 8;
+  const left = clamp(rect.left, margin, Math.max(margin, viewportWidth - rect.width - margin));
+  const top = clamp(rect.top, margin, Math.max(margin, viewportHeight - rect.height - margin));
+  if (Math.abs(left - rect.left) > 1 || Math.abs(top - rect.top) > 1) {
+    applyPanelPosition(panel, key, left, top);
+  }
 }
 
 function applySavedPanelPosition(panel, key) {
@@ -1783,6 +1798,10 @@ function bindPanelDragging(panel, key, enabled = () => true) {
   if (!panel.querySelector('.panel-drag-handle')) return;
   panel.dataset.dragBound = 'true';
   if (key !== 'drawerPanel') applySavedPanelPosition(panel, key);
+  if (typeof ResizeObserver === 'function') {
+    const observer = new ResizeObserver(() => keepPanelInViewport(panel, key));
+    observer.observe(panel);
+  }
   new MutationObserver(() => {
     if (!panel.hidden && (key !== 'drawerPanel' || drawerSide() === 'top')) {
       applySavedPanelPosition(panel, key);

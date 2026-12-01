@@ -2,10 +2,14 @@
   --bg: #070707;
   --nav: #0b0b0b;
   --line: #222;
-  --text: #f4f4f4;
-  --muted: #9a9a9a;
+  --text: #fff;
+  --muted: var(--text);
   --accent: #e3292e;
   --card: #141414;
+  --item-surface: #070707;
+  --item-text: #fff;
+  --item-border: #fff;
+  --file-overlay: linear-gradient(180deg, transparent, #000e 55%);
   --nav-h: 64px;
 }
 body.theme-light,
@@ -13,35 +17,35 @@ html.theme-light {
   --bg: #ffffff;
   --nav: #ffffff;
   --line: #ead9d9;
-  --text: #111111;
-  --muted: #6b6b6b;
+  --text: #000;
+  --muted: var(--text);
   --card: #ffffff;
+  --item-surface: #fff;
+  --item-text: #000;
+  --item-border: #000;
+  --file-overlay: linear-gradient(180deg, transparent, #ffff 60%);
   --accent: #e3292e;
 }
 html.theme-light { color-scheme: light; }
 html.theme-dark { color-scheme: dark; }
-html.theme-light, body.theme-light { background: #ffffff; color: #111111; }
-body.theme-light .nav { border-bottom: 2px solid #e3292e; background: #fff; }
-body.theme-light .links a { color: #111; }
-body.theme-light .links a:hover { color: #e3292e; }
-body.theme-light .brand { color: #e3292e; }
-body.theme-light .theme-btn, body.theme-light .menu-btn { color: #e3292e; border-color: #e3292e; }
-body.theme-light .hero {
-  background: #fff linear-gradient(180deg, #ffffff 0%, #fff5f5 55%, #e3292e22 100%);
-}
+html.theme-light, body.theme-light { background: var(--bg); color: var(--text); }
+body.theme-light .nav { border-bottom: 2px solid var(--item-border); background: var(--nav); color: var(--text); }
+body.theme-light .links a, body.theme-light .links a:hover { color: var(--text); }
+body.theme-light .brand { color: var(--text); }
+body.theme-light .theme-btn, body.theme-light .menu-btn { color: var(--text); border-color: var(--item-border); }
 body.theme-light .admin-bar, body.theme-light .drawer, body.theme-light .card, body.theme-light .sel-bar {
-  background: #fff; color: #111; border-color: #e3292e55;
+  background: #fff; color: var(--text); border-color: #e3292e55;
 }
 body.theme-light .drawer input, body.theme-light .drawer textarea, body.theme-light .drawer select,
 body.theme-light .card input, body.theme-light .store-card {
-  background: #fff; color: #111; border-color: #e2e2e2;
+  background: #fff; color: var(--text); border-color: #e2e2e2;
 }
 body.theme-light .admin-bar button {
-  background: #f4f4f4; color: #111;
+  background: #f4f4f4; color: var(--text);
 }
 body.theme-light .admin-bar [data-act="save"] { background: var(--accent); color: #fff; }
-body.theme-light .row button[type="button"], body.theme-light .drawer .ghost { background: #eee; color: #111; }
-body.theme-light .page { color: #111; }
+body.theme-light .row button[type="button"], body.theme-light .drawer .ghost { background: #eee; color: var(--text); }
+body.theme-light .page { color: var(--text); }
 body.theme-light .tile { color: inherit; }
 
 * { box-sizing: border-box; }
@@ -75,8 +79,8 @@ img, video { max-width: 100%; display: block; }
   flex: 0 1 auto; max-width: min(70vw, calc(100% - 280px));
   justify-content: center;
 }
-.links a { font-size: 12px; letter-spacing: .14em; text-transform: uppercase; color: #ddd; white-space: nowrap; }
-.links a:hover { color: #fff; }
+.links a { font-size: 12px; letter-spacing: .14em; text-transform: uppercase; color: var(--text); white-space: nowrap; }
+.links a:hover { color: var(--text); }
 .theme-btn {
   position: relative; z-index: 5; margin-left: auto; background: transparent; color: inherit; border: 1px solid var(--line);
   border-radius: 999px; padding: 8px 14px; font-size: 12px; letter-spacing: .08em; text-transform: uppercase;
@@ -89,7 +93,7 @@ img, video { max-width: 100%; display: block; }
 .hero-play {
   position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
   z-index: 5; pointer-events: auto; border: 0; border-radius: 999px;
-  background: #e3292e; color: #fff; padding: 12px 22px; letter-spacing: .12em; text-transform: uppercase;
+  background: var(--item-surface); color: var(--item-text); padding: 12px 22px; letter-spacing: .12em; text-transform: uppercase;
 }
 
 .site {
@@ -103,7 +107,7 @@ body:not(.is-admin) #heroes { z-index: 5; }
   position: absolute; left: 0; right: 0;
   height: 78vh; min-height: 280px; margin: 0; overflow: hidden;
   pointer-events: none;
-  background: #12100e radial-gradient(1200px 600px at 50% 40%, #3a2a1c 0%, #0c0c0c 55%);
+  background: var(--bg);
 }
 .hero[hidden] { display: none !important; }
 .hero-media, .hero video, .hero img.hero-media {
@@ -313,15 +317,15 @@ body:not(.is-admin) .tile { z-index: 3; }
 }
 .file-body {
   position: relative; z-index: 1; padding: 16px;
-  background: linear-gradient(180deg, transparent, #000c 38%);
+  background: var(--file-overlay);
 }
-.file-card.has-file.ready .file-body { background: linear-gradient(180deg, transparent, #000d 55%); }
+.file-card.has-file.ready .file-body { background: var(--file-overlay); }
 .file-kind {
   display: inline-block; margin-bottom: 8px;
-  font-size: 10px; letter-spacing: .22em; font-weight: 700; color: #e3292e;
+  font-size: 10px; letter-spacing: .22em; font-weight: 700; color: var(--item-text);
 }
 .file-body strong { display: block; font-size: clamp(14px, 8cqh, 22px); line-height: 1.15; }
-.file-body em { display: block; margin-top: 6px; font-style: normal; font-size: 11px; color: #bdbdbd; letter-spacing: .04em; }
+.file-body em { display: block; margin-top: 6px; font-style: normal; font-size: 11px; color: var(--item-text); letter-spacing: .04em; }
 .file-actions { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; align-items: center; }
 .file-actions button, .file-actions a, .file-actions span {
   border: 0; border-radius: 999px; padding: 7px 12px; font-size: 11px; letter-spacing: .08em; text-transform: uppercase;
@@ -329,7 +333,7 @@ body:not(.is-admin) .tile { z-index: 3; }
 }
 .file-actions button, .file-actions a { background: #fff; color: #111; }
 .file-actions [data-file-dl] { background: #e3292e; color: #fff; }
-.file-actions span { padding: 0; background: none; color: #9a9a9a; text-transform: none; letter-spacing: 0; }
+.file-actions span { padding: 0; background: none; color: var(--item-text); text-transform: none; letter-spacing: 0; }
 .file-stage {
   position: relative; width: min(920px, 94vw); max-height: 86vh;
   background: #0b0b0b; border: 1px solid #333; border-radius: 16px; padding: 16px 16px 20px;
@@ -346,7 +350,7 @@ body:not(.is-admin) .tile { z-index: 3; }
 .pdf-pages { display: grid; gap: 12px; background: #111; }
 .pdf-pages canvas { width: 100%; height: auto; display: block; background: #fff; }
 .file-fallback { padding: 40px 16px; text-align: center; color: var(--muted); }
-.file-fallback a { color: #fff; text-decoration: underline; }
+.file-fallback a { color: var(--item-text); text-decoration: underline; }
 .tpl-card { cursor: grab; border-color: #e3292e44; }
 .tpl-mark {
   flex: 0 0 auto; width: 42px; height: 42px; border-radius: 10px;
@@ -425,6 +429,8 @@ body.is-admin .file-actions, body.is-admin .file-actions * { cursor: pointer; to
   position: fixed; left: 12px; bottom: 12px; z-index: 45;
   display: flex; flex-direction: column; align-items: stretch;
   gap: 8px; max-width: calc(100vw - 24px);
+  max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px);
+  overflow-y: auto; overscroll-behavior: contain;
   background: #111e; border: 1px solid var(--line); padding: 8px; border-radius: 10px;
   backdrop-filter: blur(8px);
 }
@@ -561,6 +567,34 @@ body.is-admin .brand, body.is-admin .links a { outline: 1px dashed #fff2; outlin
 .store-card .meta span { font-size: 11px; color: var(--muted); }
 
 body.is-admin [contenteditable="true"] { outline: 1px dashed #444; }
+
+.page-background {
+  background-color: var(--item-surface) !important;
+}
+.free-text, .free-text span, .hero-layer, .hero-layer span,
+.marquee-item, .marquee-unit, .file-card, .file-card * {
+  color: var(--item-text) !important;
+}
+.box, .shape-item, .btn-item, .hero-layer.cta, .file-card {
+  color: var(--item-text) !important;
+  background: var(--item-surface) !important;
+  border-color: var(--item-border) !important;
+}
+.file-actions button, .file-actions a, .file-actions [data-file-dl] {
+  background: var(--item-surface) !important;
+  color: var(--item-text) !important;
+  border: 1px solid var(--item-border) !important;
+}
+.kill {
+  background: var(--item-surface);
+  color: var(--item-text);
+  box-shadow: 0 0 0 1px var(--item-border);
+}
+.file-stage {
+  background: var(--item-surface);
+  color: var(--item-text);
+  border-color: var(--item-border);
+}
 
 @media (max-width: 860px) {
   :root { --nav-h: 58px; }
