@@ -3,7 +3,7 @@ import {
   IDB_LOGO, putLogoFile, getLogoFile, delLogoFile,
   putMedia, getMedia, delMedia, resetHeroPlay, HERO_H, contentBottom, photoStyle,
   overlap, findSpot, go, isSolid, packOf, pushHits, forceAdminLogout
-} from './main.js?v=62';
+} from './main.js?v=63';
 
 let picked = new Set();
 let cropItem;
@@ -413,6 +413,7 @@ const actions = {
         id: uid(),
         type: 'background',
         color: '#ffffff',
+        colorMode: 'theme',
         photo: '',
         topInset: 0,
         rightInset: 0,
@@ -428,8 +429,8 @@ const actions = {
       drawerItem(item);
     });
   },
-  button() { addItem({ type: 'button', w: 16, h: 7, text: 'Button', href: '/', linkOn: true, color: '#e3292e' }); },
-  text() { addItem({ type: 'text', w: 28, h: 8, body: 'Text', color: '#ffffff' }); },
+  button() { addItem({ type: 'button', w: 16, h: 7, text: 'Button', href: '/', linkOn: true, color: '#e3292e', colorMode: 'theme' }); },
+  text() { addItem({ type: 'text', w: 28, h: 8, body: 'Text', color: '#ffffff', colorMode: 'theme' }); },
   section() {
     pageData().items.push({ id: uid(), type: 'section', title: 'Section', body: '' });
     closeAdd();
@@ -879,6 +880,7 @@ function startTplDrag(e, kind) {
       type: 'shape',
       shape: kind.replace('shape:', '') || 'rect',
       color: '#e3292e',
+      colorMode: 'theme',
       photo: '',
       zoom: 1,
       px: 50,
@@ -915,6 +917,7 @@ function addMarquee(x, y) {
     fontWeight: 600,
     effect: 'none',
     color: '#ffffff',
+    colorMode: 'theme',
     fullWidth: true,
     fadeEdges: true,
     hoverEffect: false
@@ -1208,10 +1211,21 @@ function bindSettingOptions(root) {
   });
 }
 
+function editorColor(item, fallback, surface = false) {
+  const color = String(item.color || '').trim().toLowerCase();
+  const defaults = ['#fff', '#ffffff', '#000', '#000000', '#e8e8e8'];
+  if (surface && item.type === 'box') defaults.push('#141414');
+  const followsTheme = item.colorMode === 'theme'
+    || (item.colorMode !== 'custom' && (!color || defaults.includes(color)));
+  if (!followsTheme) return item.color || fallback;
+  const light = document.body.classList.contains('theme-light');
+  return surface ? (light ? '#ffffff' : '#000000') : (light ? '#000000' : '#ffffff');
+}
+
 function fieldsHtml(item) {
   if (item.type === 'background') {
     return `
-      ${settingOption('Color', colorFields(item.color || '#ffffff'))}
+      ${settingOption('Color', colorFields(editorColor(item, '#ffffff', true)))}
       ${settingOption('Image', `
         <div class="nav-logo-preview">${item.photo ? '<span>Image ready</span>' : '<span>No background image</span>'}</div>
         <div class="row">
@@ -1243,7 +1257,10 @@ function fieldsHtml(item) {
           <button type="button" class="ghost" data-f="rm">Remove</button>
         </div>`)}`;
   }
-  const colorVal = item.color || (item.type === 'button' || item.type === 'shape' ? '#e3292e' : item.type === 'text' ? '#ffffff' : '#141414');
+  const fallbackColor = item.type === 'button' || item.type === 'shape'
+    ? '#e3292e'
+    : item.type === 'text' ? '#ffffff' : '#141414';
+  const colorVal = editorColor(item, fallbackColor, item.type !== 'text');
   const photo = (item.type === 'box' || item.type === 'shape') ? `
     <label>Photo</label>
     <div class="row">
@@ -1479,7 +1496,7 @@ function drawerMarquee(item) {
         ).join('')}
       </select>
       <label>Text color</label>
-      <input data-f="color" type="color" value="${attr(item.color || '#ffffff')}">`)}
+      <input data-f="color" type="color" value="${attr(editorColor(item, '#ffffff'))}">`)}
     ${settingOption('Effect', `
       <label>Effect</label>
       <select data-f="effect">
@@ -1492,6 +1509,16 @@ function drawerMarquee(item) {
       <button type="button" class="ghost" data-f="del">Delete</button>
     </div>`;
   bindSettingOptions(d);
+  const marqueeColor = field(d, 'color');
+  const markMarqueeColorCustom = () => {
+    item.color = marqueeColor.value;
+    item.colorMode = 'custom';
+    const node = document.querySelector(`[data-id="${item.id}"]`);
+    node?.classList.remove('theme-follow-text');
+    if (node) node.style.color = item.color;
+  };
+  marqueeColor?.addEventListener('input', markMarqueeColorCustom);
+  marqueeColor?.addEventListener('change', markMarqueeColorCustom);
   d.querySelectorAll('[data-marquee-remove]').forEach(button => {
     button.onclick = () => {
       applyMarqueeFields(item, d);
@@ -1712,6 +1739,7 @@ function bindColor(item, input, root) {
   const update = () => {
     if (!input) return;
     item.color = input.value;
+    item.colorMode = 'custom';
     root?.querySelectorAll('[data-color-choice]').forEach(button => {
       button.setAttribute('aria-pressed', String(button.dataset.colorChoice === item.color.toLowerCase()));
     });
@@ -1719,10 +1747,16 @@ function bindColor(item, input, root) {
       ? document.querySelector(`[data-layer="${item.id}"]`)
       : document.querySelector(`[data-id="${item.id}"]`);
     if (!node) return;
-    if (item.type === 'text' || item.kind) node.style.color = item.color;
-    else node.style.background = item.color;
+    if (item.type === 'text' || item.kind) {
+      node.classList.remove('theme-follow-text');
+      node.style.color = item.color;
+    } else {
+      node.classList.remove('theme-follow-surface');
+      node.style.background = item.color;
+    }
   };
   input?.addEventListener('input', update);
+  input?.addEventListener('change', update);
   root?.querySelectorAll('[data-color-choice]').forEach(button => {
     button.addEventListener('click', () => {
       if (!input) return;
@@ -2235,7 +2269,7 @@ function drawerLayer(item) {
     <input id="f-text" value="${attr(item.text)}">
     ${sizeFields(item, '%')}
     ${fontSizeFields(item, item.kind === 'cta' ? 28 : 42)}
-    ${colorFields(item.color || '#ffffff')}
+    ${colorFields(editorColor(item, '#ffffff'))}
     ${link}
     <div class="row">
       <button type="button" id="f-apply">Apply</button>

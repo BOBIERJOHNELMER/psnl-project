@@ -9,6 +9,9 @@
   --item-surface: #070707;
   --item-text: #fff;
   --item-border: #fff;
+  --panel-surface: #0a0a0a;
+  --panel-control-bg: #0a0a0a;
+  --panel-control-text: #fff;
   --file-overlay: linear-gradient(180deg, transparent, #000e 55%);
   --nav-h: 64px;
 }
@@ -23,6 +26,9 @@ html.theme-light {
   --item-surface: #fff;
   --item-text: #000;
   --item-border: #000;
+  --panel-surface: #fff;
+  --panel-control-bg: #fff;
+  --panel-control-text: #000;
   --file-overlay: linear-gradient(180deg, transparent, #ffff 60%);
   --accent: #e3292e;
 }
@@ -38,7 +44,7 @@ body.theme-light .admin-bar, body.theme-light .drawer, body.theme-light .card, b
 }
 body.theme-light .drawer input, body.theme-light .drawer textarea, body.theme-light .drawer select,
 body.theme-light .card input, body.theme-light .store-card {
-  background: #fff; color: var(--text); border-color: #e2e2e2;
+  background: var(--panel-control-bg); color: var(--panel-control-text); border-color: #e2e2e2;
 }
 body.theme-light .admin-bar button {
   background: #f4f4f4; color: var(--text);
@@ -476,7 +482,7 @@ body.is-admin .brand, body.is-admin .links a { outline: 1px dashed #fff2; outlin
 .nav-row .nav-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; }
 .nav-logo-preview {
   display: flex; align-items: center; min-height: 48px;
-  padding: 8px; background: #0a0a0a; border: 1px solid var(--line); border-radius: 8px;
+  padding: 8px; background: var(--panel-surface); border: 1px solid var(--line); border-radius: 8px;
   color: var(--muted); font-size: 12px;
 }
 .nav-logo-preview img { height: 36px; width: auto; max-width: 100%; object-fit: contain; }
@@ -528,11 +534,12 @@ body.is-admin .brand, body.is-admin .links a { outline: 1px dashed #fff2; outlin
 .drawer.is-open { display: block !important; }
 .drawer label { display: block; font-size: 12px; color: var(--muted); margin: 12px 0 4px; }
 .drawer-option {
-  margin: 8px 0; border: 1px solid var(--line); border-radius: 9px; background: #0a0a0a;
+  margin: 8px 0; border: 1px solid var(--line); border-radius: 9px;
+  background: var(--panel-surface); color: var(--text);
 }
 .drawer-option > summary {
   cursor: pointer; list-style: none; padding: 10px 12px; font-size: 13px;
-  font-weight: 600; user-select: none;
+  color: var(--text); font-weight: 600; user-select: none;
 }
 .drawer-option > summary::-webkit-details-marker { display: none; }
 .drawer-option > summary::after { content: "+"; float: right; color: var(--muted); }
@@ -552,12 +559,12 @@ body.is-admin .brand, body.is-admin .links a { outline: 1px dashed #fff2; outlin
   color: var(--accent);
 }
 .drawer input, .drawer textarea, .drawer select {
-  width: 100%; padding: 8px; background: #0a0a0a; color: #fff; border: 1px solid var(--line);
+  width: 100%; padding: 8px; background: var(--panel-control-bg); color: var(--panel-control-text); border: 1px solid var(--line);
 }
 .store-card {
   display: flex; align-items: center; gap: 8px; margin-top: 8px;
   padding: 8px; border: 1px solid var(--line); border-radius: 8px;
-  background: #0a0a0a; cursor: grab; color: var(--text);
+  background: var(--panel-surface); cursor: grab; color: var(--text);
 }
 .store-card .swatch {
   width: 28px; height: 28px; border-radius: 6px; flex: 0 0 auto; background: #222;
@@ -568,15 +575,19 @@ body.is-admin .brand, body.is-admin .links a { outline: 1px dashed #fff2; outlin
 
 body.is-admin [contenteditable="true"] { outline: 1px dashed #444; }
 
-.page-background {
+.theme-follow-text {
+  color: var(--item-text) !important;
+}
+.theme-follow-surface {
   background-color: var(--item-surface) !important;
+  border-color: var(--item-border) !important;
 }
-.free-text, .free-text span, .hero-layer, .hero-layer span,
-.marquee-item, .marquee-unit, .file-card, .file-card * {
+.btn-item { color: var(--item-text) !important; }
+.hero-layer.cta.theme-follow-surface { background-color: var(--item-surface) !important; }
+.file-card, .file-card * {
   color: var(--item-text) !important;
 }
-.box, .shape-item, .btn-item, .hero-layer.cta, .file-card {
-  color: var(--item-text) !important;
+.file-card {
   background: var(--item-surface) !important;
   border-color: var(--item-border) !important;
 }
@@ -584,6 +595,9 @@ body.is-admin [contenteditable="true"] { outline: 1px dashed #444; }
   background: var(--item-surface) !important;
   color: var(--item-text) !important;
   border: 1px solid var(--item-border) !important;
+}
+.theme-follow-surface.btn-item, .hero-layer.cta.theme-follow-surface {
+  border: 1px solid var(--item-border);
 }
 .kill {
   background: var(--item-surface);

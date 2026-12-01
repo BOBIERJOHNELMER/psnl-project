@@ -811,7 +811,8 @@ function layerMarkup(l, heroId) {
   const tag = l.kind === 'cta' && !isEditing() ? 'a' : 'div';
   const edit = isEditing() ? ' contenteditable="true"' : '';
   const ui = isEditing() ? `<i class="handle"></i><button type="button" class="kill" data-kill-layer="${l.id}">×</button>` : '';
-  return `<${tag} class="hero-layer ${l.kind || 'text'}" data-layer="${l.id}" data-hero="${esc(heroId || '')}" style="${style}"${href}>
+  const themeSurface = l.kind === 'cta' ? ' theme-follow-surface' : '';
+  return `<${tag} class="hero-layer ${l.kind || 'text'}${themeTextClass(l)}${themeSurface}" data-layer="${l.id}" data-hero="${esc(heroId || '')}" style="${style}"${href}>
     <span${edit}${textStyle}>${esc(l.text)}</span>${ui}
   </${tag}>`;
 }
@@ -1018,6 +1019,21 @@ function itemStyle(i) {
   return `left:${i.x}%;top:${i.y}vh;width:${i.w}%;height:${i.h}vh;order:${Math.round(Number(i.y) || 0)}`;
 }
 
+function isThemeDefaultColor(item, defaults) {
+  if (item.colorMode === 'theme') return true;
+  if (item.colorMode === 'custom') return false;
+  const color = String(item.color || '').trim().toLowerCase();
+  return !color || defaults.includes(color);
+}
+
+function themeTextClass(item, defaults = ['#fff', '#ffffff', '#000', '#000000', '#e8e8e8']) {
+  return isThemeDefaultColor(item, defaults) ? ' theme-follow-text' : '';
+}
+
+function themeSurfaceClass(item, defaults = ['#fff', '#ffffff', '#000', '#000000']) {
+  return isThemeDefaultColor(item, defaults) ? ' theme-follow-surface' : '';
+}
+
 function chrome(i) {
   if (!isEditing()) return '';
   return `<i class="handle"></i><button type="button" class="kill" data-kill="${i.id}">×</button>`;
@@ -1047,7 +1063,7 @@ function itemMarkup(i) {
     const photo = i.photo && i.photo.length < 900000
       ? `<img class="page-background-image" alt="" src="${esc(i.photo)}">`
       : '';
-    return `<div class="page-background${grouped}" data-id="${i.id}"
+    return `<div class="page-background${grouped}${themeSurfaceClass(i)}" data-id="${i.id}"
       style="top:${top}vh;right:${right}%;bottom:${bottom}vh;left:${left}%;background-color:${esc(i.color || '#ffffff')}">
       ${photo}
     </div>`;
@@ -1058,7 +1074,7 @@ function itemMarkup(i) {
     const textStyle = Number.isFinite(fontSize) && fontSize > 0
       ? ` style="font-size:${Math.max(10, Math.min(100, fontSize))}cqh"`
       : '';
-    return `<div class="free-text${grouped}" data-id="${i.id}" style="${style}">
+    return `<div class="free-text${grouped}${themeTextClass(i)}" data-id="${i.id}" style="${style}">
       <span ${edit('body', i.id)}${textStyle}>${esc(i.body)}</span>${chrome(i)}
     </div>`;
   }
@@ -1072,7 +1088,7 @@ function itemMarkup(i) {
       : 'left-to-right';
     const effect = ['drop', 'glow', 'echo'].includes(i.effect) ? i.effect : '';
     const vertical = direction === 'up-to-down' || direction === 'down-to-up';
-    const itemClasses = `${grouped}${effect ? ` effect-${effect}` : ''}${i.fullWidth ? ' edge-to-edge' : ''}${i.hoverEffect ? ' hover-items' : ''}`;
+    const itemClasses = `${grouped}${themeTextClass(i)}${effect ? ` effect-${effect}` : ''}${i.fullWidth ? ' edge-to-edge' : ''}${i.hoverEffect ? ' hover-items' : ''}`;
     const fadeClass = i.fadeEdges === false ? '' : vertical ? ' fade-vertical' : ' fade-horizontal';
     const fontSize = Math.max(10, Math.min(100, Number(i.fontSize) || 42));
     const fontWeight = Math.max(300, Math.min(900, Number(i.fontWeight) || 600));
@@ -1096,7 +1112,7 @@ function itemMarkup(i) {
       ? ` style="font-size:${Math.max(10, Math.min(100, fontSize))}cqh"`
       : '';
     const label = isEditing() ? `<span ${edit('text', i.id)}${textStyle}>${esc(i.text || 'Button')}</span>` : `<span${textStyle}>${esc(i.text || 'Button')}</span>`;
-    return `<${tag} class="tile btn-item${grouped}" data-id="${i.id}" style="${itemStyle(i)};background:${esc(i.color || '#e3292e')}"${href}>
+    return `<${tag} class="tile btn-item${grouped}${themeSurfaceClass(i)}" data-id="${i.id}" style="${itemStyle(i)};background:${esc(i.color || '#e3292e')}"${href}>
       ${label}${chrome(i)}
     </${tag}>`;
   }
@@ -1105,7 +1121,7 @@ function itemMarkup(i) {
     const img = i.photo && i.photo.length < 900000
       ? `<img alt="" src="${esc(i.photo)}" style="${photoStyle(i)}">`
       : '';
-    return `<div class="tile shape-item shape-${esc(i.shape || 'rect')}${grouped}" data-id="${i.id}" style="${itemStyle(i)};background:${esc(i.color || '#e3292e')}">
+    return `<div class="tile shape-item shape-${esc(i.shape || 'rect')}${grouped}${themeSurfaceClass(i)}" data-id="${i.id}" style="${itemStyle(i)};background:${esc(i.color || '#e3292e')}">
       ${img}${chrome(i)}
     </div>`;
   }
@@ -1115,7 +1131,7 @@ function itemMarkup(i) {
     ? `<img alt="" src="${esc(i.photo)}" style="${photoStyle(i)}">`
     : '';
   const bg = i.color ? `;background:${esc(i.color)}` : '';
-  return `<${tag} class="tile box${grouped}" data-id="${i.id}" style="${itemStyle(i)}${bg}"${href}>
+  return `<${tag} class="tile box${grouped}${themeSurfaceClass(i, ['#fff', '#ffffff', '#000', '#000000', '#141414'])}" data-id="${i.id}" style="${itemStyle(i)}${bg}"${href}>
     ${img}${chrome(i)}
   </${tag}>`;
 }
@@ -1516,7 +1532,7 @@ load().then(async () => {
     }
   }
   try {
-    const { initAdmin } = await import('./admin.js?v=62');
+    const { initAdmin } = await import('./admin.js?v=63');
     initAdmin();
   } catch (err) {
     console.error(err);
