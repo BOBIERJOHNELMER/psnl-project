@@ -190,6 +190,9 @@ body.is-admin .page-background { pointer-events: auto; }
 .flow { max-width: 900px; margin: 0 auto 40px; position: relative; z-index: 6; }
 .flow h2 { font-size: 32px; font-weight: 500; margin: 0 0 8px; }
 .flow p, .text-block { margin: 0; color: var(--muted); white-space: pre-wrap; }
+.section-item { overflow: visible; background: transparent; }
+.section-item h2 { font-size: 32px; font-weight: 500; margin: 0 0 8px; }
+.section-item p { margin: 0; color: var(--muted); white-space: pre-wrap; }
 .text-block { font-size: 18px; color: var(--text); margin: 24px auto; max-width: 900px; }
 
 .stage {

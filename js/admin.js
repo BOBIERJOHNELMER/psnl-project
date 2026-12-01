@@ -3,7 +3,7 @@ import {
   IDB_LOGO, putLogoFile, getLogoFile, delLogoFile,
   putMedia, getMedia, delMedia, resetHeroPlay, HERO_H, contentBottom, photoStyle,
   overlap, findSpot, go, isSolid, packOf, pushHits, forceAdminLogout
-} from './main.js?v=64';
+} from './main.js?v=65';
 
 let picked = new Set();
 let cropItem;
@@ -147,7 +147,7 @@ export function initAdmin() {
     if (Date.now() < skipClickUntil) {
       e.preventDefault();
       e.stopPropagation();
-      const hit = e.target.closest('.page-background, .box, .free-text, .btn-item, .file-card, .shape-item, .marquee-item');
+      const hit = e.target.closest('.page-background, .box, .section-item, .free-text, .btn-item, .file-card, .shape-item, .marquee-item');
       if (hit?.dataset.id && !picked.has(hit.dataset.id)) choose(hit.dataset.id, addKey(e));
       const item = hit?.dataset.id && pageData().items.find(i => i.id === hit.dataset.id);
       if (item?.type === 'marquee') drawerMarquee(item);
@@ -171,7 +171,7 @@ export function initAdmin() {
       drawerNav(e.target.closest('[data-nav]')?.dataset.nav);
       return;
     }
-    const hit = e.target.closest('.page-background, .box, .free-text, .btn-item, .file-card, .shape-item, .marquee-item');
+    const hit = e.target.closest('.page-background, .box, .section-item, .free-text, .btn-item, .file-card, .shape-item, .marquee-item');
     if (hit) {
       if (e.target.closest('.file-actions')) return;
       e.preventDefault();
@@ -353,7 +353,7 @@ export function initAdmin() {
       panImage(e, imageEdit.item, cropBox);
       return;
     }
-    const hit = e.target.closest('.page-background, .box, .free-text, .btn-item, .file-card, .shape-item, .marquee-item');
+    const hit = e.target.closest('.page-background, .box, .section-item, .free-text, .btn-item, .file-card, .shape-item, .marquee-item');
     if (!hit) return;
     if (e.target.closest('.file-actions')) return;
     const item = pageData().items.find(i => i.id === hit.dataset.id);
@@ -432,10 +432,7 @@ const actions = {
   button() { addItem({ type: 'button', w: 16, h: 7, text: 'Button', href: '/', linkOn: true, color: '#e3292e', colorMode: 'theme' }); },
   text() { addItem({ type: 'text', w: 28, h: 8, body: 'Text', color: '#ffffff', colorMode: 'theme' }); },
   section() {
-    pageData().items.push({ id: uid(), type: 'section', title: 'Section', body: '' });
-    closeAdd();
-    saveLocal();
-    render();
+    addItem({ type: 'section', title: 'Section', body: '', w: 84, h: 20 });
   },
   store() { closeAdd(); drawerStore(); },
   nav() { closeAdd(); drawerNav(); },
@@ -543,16 +540,21 @@ function closeAdd() {
 }
 
 function addItem(extra) {
-  const n = pageData().items.filter(i => i.type !== 'section').length;
-  const underHero = getHeroes().filter(h => h.on !== false).length * 80 || 8;
+  const items = pageData().items;
+  const n = items.filter(i => i.type !== 'background').length;
+  const isHome = pageData() === getData().pages.home;
+  const underHero = isHome
+    ? getHeroes().filter(hero => hero.on !== false).reduce((max, hero) =>
+      Math.max(max, (Number(hero.y) || 0) + (Number(hero.h) || HERO_H)), 0)
+    : 0;
   const item = {
     id: uid(),
     x: 4 + (n % 5) * 8,
-    y: underHero + (n % 5) * 6,
+    y: Math.max(8, underHero + 2) + (n % 5) * 6,
     ...extra
   };
-  pageData().items.push(item);
-  findSpot(item, pageData().items);
+  items.push(item);
+  findSpot(item, items);
   hideDrawer();
   closeAdd();
   skipClickUntil = Date.now() + 400;
@@ -1084,7 +1086,7 @@ function relatedIds(id) {
 }
 
 function paintSelection() {
-  document.querySelectorAll('.page-background, .box, .free-text, .btn-item, .file-card, .shape-item, .marquee-item, .hero-layer').forEach(b => {
+  document.querySelectorAll('.page-background, .box, .section-item, .free-text, .btn-item, .file-card, .shape-item, .marquee-item, .hero-layer').forEach(b => {
     b.classList.toggle('selected', picked.has(b.dataset.id));
   });
 }
@@ -2256,7 +2258,7 @@ function findLayer(id) {
 
 function selectLayer(id) {
   picked.clear();
-  document.querySelectorAll('.page-background, .box, .free-text, .btn-item, .shape-item, .file-card, .marquee-item').forEach(b => b.classList.remove('selected'));
+  document.querySelectorAll('.page-background, .box, .section-item, .free-text, .btn-item, .shape-item, .file-card, .marquee-item').forEach(b => b.classList.remove('selected'));
   document.querySelectorAll('.hero-layer').forEach(b => b.classList.toggle('selected', b.dataset.layer === id));
   const found = findLayer(id);
   if (found) drawerLayer(found.layer);
@@ -2607,6 +2609,14 @@ function grab(e, el, item, stage, isLayer) {
   const y0 = e.clientY;
   const list = isLayer ? [] : pageData().items;
   const start = group.map(i => ({ id: i.id, x: i.x, y: i.y }));
+  const bounds = group.map((i, index) => ({
+    left: Number(start[index].x) || 0,
+    top: Number(start[index].y) || 0,
+    right: (Number(start[index].x) || 0) + (Number(i.w) || 16)
+  }));
+  const groupLeft = Math.min(...bounds.map(b => b.left));
+  const groupRight = Math.max(...bounds.map(b => b.right));
+  const groupTop = Math.min(...bounds.map(b => b.top));
   const origin = list.map(i => ({ id: i.id, x: i.x, y: i.y }));
   const movingIds = new Set(group.map(i => i.id));
   const need = addKey(e) ? 16 : 6;
@@ -2625,13 +2635,13 @@ function grab(e, el, item, stage, isLayer) {
     });
   };
   const project = (ev) => {
-    const dx = ((ev.clientX - x0) / pw) * 100;
-    const dy = ((ev.clientY - y0) / yBase) * 100;
+    const dx = clamp(((ev.clientX - x0) / pw) * 100, -groupLeft, Math.max(-groupLeft, 100 - groupRight));
+    const dy = Math.max(((ev.clientY - y0) / yBase) * 100, -groupTop);
     start.forEach(s => {
       const i = isLayer ? item : list.find(x => x.id === s.id);
       if (!i) return;
       i.x = (s.x || 0) + dx;
-      i.y = Math.max(0, (s.y || 0) + dy);
+      i.y = (s.y || 0) + dy;
     });
     return { dx, dy };
   };

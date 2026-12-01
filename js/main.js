@@ -34,7 +34,11 @@ function sessionStale(live) {
   return !!(livePass && myPass && livePass !== myPass);
 }
 export const isTile = i => i.type === 'box' || i.type === 'button' || i.type === 'shape';
-export const isSolid = i => i && (i.type === 'box' || i.type === 'button' || i.type === 'file' || i.type === 'shape' || i.type === 'marquee');
+export const isSolid = i => i && (
+  i.type === 'box' || i.type === 'button' || i.type === 'file' ||
+  i.type === 'shape' || i.type === 'marquee' || i.type === 'text' ||
+  (i.type === 'section' && page === 'home')
+);
 export const isCanvas = i => isSolid(i) || i?.type === 'text' || i?.type === 'background';
 
 const GAP = 1.2;
@@ -59,60 +63,77 @@ export function shiftItems(items, dx, dy) {
   });
 }
 
-function escapeVector(item, blockers) {
-  let best = { dx: 0, dy: (Number(item.h) || 12) + GAP };
-  let score = Infinity;
-  for (const b of blockers) {
-    const opts = [
-      { dx: b.x + (b.w || 0) + GAP - item.x, dy: 0 },
-      { dx: b.x - (item.w || 0) - GAP - item.x, dy: 0 },
-      { dx: 0, dy: b.y + (b.h || 0) + GAP - item.y },
-      { dx: 0, dy: b.y - (item.h || 0) - GAP - item.y }
-    ];
-    for (const o of opts) {
-      const s = Math.abs(o.dx) + Math.abs(o.dy);
-      if (s < score) {
-        score = s;
-        best = o;
+export function pushHits(movers, items, movingIds) {
+  if (!movers.some(isSolid)) return [];
+  const moved = new Map();
+  const maxPasses = Math.max(1, (items.length * (items.length - 1)) / 2);
+  for (let pass = 0; pass < maxPasses; pass++) {
+    let hit = null;
+    for (let a = 0; a < items.length && !hit; a++) {
+      if (!isSolid(items[a])) continue;
+      for (let b = a + 1; b < items.length; b++) {
+        if (!isSolid(items[b]) || !overlap(items[a], items[b])) continue;
+        const aMoving = movingIds.has(items[a].id);
+        const bMoving = movingIds.has(items[b].id);
+        if (aMoving && bMoving) continue;
+        hit = bMoving ? items[a] : items[b];
+        break;
       }
     }
-  }
-  return best;
-}
+    if (!hit) break;
 
-export function pushHits(movers, items, movingIds) {
-  const solids = movers.filter(isSolid);
-  if (!solids.length) return [];
-  const moved = [];
-  for (let n = 0; n < 12; n++) {
-    const hits = items.filter(o => isSolid(o) && !movingIds.has(o.id) && solids.some(m => overlap(m, o)));
-    if (!hits.length) break;
-    for (const hit of hits) {
-      const pack = packOf(hit, items);
-      const d = escapeVector(hit, solids.filter(m => overlap(m, hit)));
-      if (!d.dx && !d.dy) d.dy = (Number(hit.h) || 12) + GAP;
-      shiftItems(pack, d.dx, d.dy);
-      pack.forEach(i => moved.push(i));
-    }
+    const pack = packOf(hit, items);
+    const packIds = new Set(pack.map(item => item.id));
+    const left = Math.min(...pack.map(item => Number(item.x) || 0));
+    const top = Math.min(...pack.map(item => Number(item.y) || 0));
+    const right = Math.max(...pack.map(item => (Number(item.x) || 0) + (Number(item.w) || 16)));
+    const bottom = Math.max(...pack.map(item => (Number(item.y) || 0) + (Number(item.h) || 12)));
+    const target = {
+      id: `arrangement-${hit.id}`,
+      type: 'box',
+      x: left,
+      y: top,
+      w: right - left,
+      h: bottom - top
+    };
+    findSpot(target, items.filter(item => !packIds.has(item.id)));
+    const dx = target.x - left;
+    const dy = target.y - top;
+    if (!dx && !dy) break;
+    shiftItems(pack, dx, dy);
+    pack.forEach(item => moved.set(item.id, item));
   }
-  return moved;
+  return [...moved.values()];
 }
 
 export function findSpot(item, items) {
   if (!isSolid(item)) return;
-  const others = items.filter(i => isSolid(i) && i.id !== item.id);
+  const heroBlocks = page === 'home'
+    ? getHeroes().filter(hero => hero.on !== false).map((hero, index) => ({
+      id: `arrangement-hero-${hero.id || index}`,
+      type: 'box',
+      x: 0,
+      y: Math.max(0, Number(hero.y) || 0),
+      w: 100,
+      h: Math.max(2, Number(hero.h) || HERO_H)
+    }))
+    : [];
+  const others = [...items, ...heroBlocks].filter(other => isSolid(other) && other.id !== item.id);
   const fits = (x, y) => {
     const next = { ...item, x, y };
     return !others.some(o => overlap(next, o));
   };
-  item.x = Number(item.x) || 0;
-  item.y = Number(item.y) || 0;
-  item.w = Number(item.w) || 16;
-  item.h = Number(item.h) || 12;
+  item.w = Math.max(2, Math.min(100, Number(item.w) || 16));
+  item.h = Math.max(2, Number(item.h) || 12);
+  item.x = Math.max(0, Math.min(100 - item.w, Number(item.x) || 0));
+  item.y = Math.max(0, Number(item.y) || 0);
   if (fits(item.x, item.y)) return;
   const maxX = Math.max(0, 100 - item.w);
   const startY = Math.max(0, item.y);
-  for (let y = startY; y < startY + 240; y += 2) {
+  const lowestObstacle = others.reduce((max, other) =>
+    Math.max(max, (Number(other.y) || 0) + (Number(other.h) || 0)), 0);
+  const scanEnd = Math.max(startY + 240, lowestObstacle + item.h + GAP);
+  for (let y = startY; y <= scanEnd; y += 2) {
     const x0 = y === startY ? item.x : 0;
     for (let x = x0; x <= maxX; x += 2) {
       if (fits(x, y)) {
@@ -131,6 +152,8 @@ export function findSpot(item, items) {
       }
     }
   }
+  item.x = 0;
+  item.y = Math.max(startY, lowestObstacle + GAP);
 }
 
 export function pack(item, items) {
@@ -876,9 +899,10 @@ async function items() {
   const app = $('app');
   const list = pageData().items;
   list.forEach(place);
+  if (page === 'home') list.filter(i => i.type === 'section').forEach(section => findSpot(section, list));
   const background = list.find(i => i.type === 'background');
-  const flow = list.filter(i => i.type === 'section').map(itemMarkup).join('');
-  const canvas = list.filter(i => i.type === 'box' || i.type === 'text' || i.type === 'button' || i.type === 'file' || i.type === 'shape' || i.type === 'marquee').map(itemMarkup).join('');
+  const flow = list.filter(i => i.type === 'section' && page !== 'home').map(itemMarkup).join('');
+  const canvas = list.filter(i => isCanvas(i) && i.type !== 'background').map(itemMarkup).join('');
   const bottom = Math.max(100, contentBottom() + 10, 100);
   app.className = 'page' + (page === 'home' ? ' home' : '');
   app.style.minHeight = page === 'home' ? `${bottom}vh` : '';
@@ -968,6 +992,16 @@ function place(i) {
   if ((i.type === 'box' || i.type === 'shape') && i.photo && i.photoFitVersion !== 1) {
     if (Number(i.zoom) === 1.2) i.zoom = 1;
     i.photoFitVersion = 1;
+  }
+  if (i.type === 'section') {
+    if (page !== 'home') return;
+    const heroBottom = getHeroes().filter(hero => hero.on !== false).reduce((max, hero) =>
+      Math.max(max, (Number(hero.y) || 0) + (Number(hero.h) || HERO_H)), 0);
+    if (i.x == null) i.x = 4;
+    if (i.y == null) i.y = heroBottom + 2;
+    if (i.w == null) i.w = 84;
+    if (i.h == null) i.h = 20;
+    return;
   }
   if (i.type === 'background') {
     if (!i.color) i.color = '#ffffff';
@@ -1061,14 +1095,21 @@ export function photoStyle(i) {
 }
 
 function itemMarkup(i) {
+  const grouped = i.group ? ' grouped' : '';
   if (i.type === 'section') {
+    if (page === 'home') {
+      return `<section class="tile section-item${grouped}" data-id="${i.id}" style="${itemStyle(i)}">
+        <h2 ${edit('title', i.id)}>${esc(i.title)}</h2>
+        <p ${edit('body', i.id)}>${esc(i.body)}</p>
+        ${chrome(i)}
+      </section>`;
+    }
     return `<section data-id="${i.id}">
       <h2 ${edit('title', i.id)}>${esc(i.title)}</h2>
       <p ${edit('body', i.id)}>${esc(i.body)}</p>
       ${isEditing() ? `<button type="button" class="kill" data-kill="${i.id}">×</button>` : ''}
     </section>`;
   }
-  const grouped = i.group ? ' grouped' : '';
   if (i.type === 'background') {
     const top = Math.max(0, Math.min(100, Number(i.topInset) || 0));
     const right = Math.max(0, Math.min(50, Number(i.rightInset) || 0));
@@ -1546,7 +1587,7 @@ load().then(async () => {
     }
   }
   try {
-    const { initAdmin } = await import('./admin.js?v=64');
+    const { initAdmin } = await import('./admin.js?v=65');
     initAdmin();
   } catch (err) {
     console.error(err);
