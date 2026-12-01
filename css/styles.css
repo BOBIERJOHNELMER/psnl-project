@@ -9,6 +9,7 @@
   --item-surface: #070707;
   --item-text: #fff;
   --item-border: #fff;
+  --hero-empty-bg: #1a1a1a;
   --panel-surface: #0a0a0a;
   --panel-control-bg: #0a0a0a;
   --panel-control-text: #fff;
@@ -26,6 +27,7 @@ html.theme-light {
   --item-surface: #fff;
   --item-text: #000;
   --item-border: #000;
+  --hero-empty-bg: #f3f3f3;
   --panel-surface: #fff;
   --panel-control-bg: #fff;
   --panel-control-text: #000;
@@ -116,6 +118,11 @@ body:not(.is-admin) #heroes { z-index: 5; }
   background: var(--bg);
 }
 .hero[hidden] { display: none !important; }
+body.is-admin .hero.hero-empty {
+  background: var(--hero-empty-bg);
+  outline: 2px dashed var(--accent);
+  outline-offset: -2px;
+}
 .hero-media, .hero video, .hero img.hero-media {
   position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover;
   z-index: 0; background: #000; max-width: none; pointer-events: auto;
@@ -264,7 +271,7 @@ body.is-admin .page-background { pointer-events: auto; }
 body:not(.is-admin) .tile { z-index: 3; }
 .box { display: block; border: 1px solid var(--line); overflow: hidden; }
 .box img, .shape-item img {
-  position: absolute; max-width: none; object-fit: cover; background: #1a1a1a;
+  position: absolute; max-width: none; object-fit: contain; background: transparent;
   pointer-events: none;
 }
 .img-edit { outline: 2px solid #e3292e !important; }
@@ -295,7 +302,7 @@ body:not(.is-admin) .tile { z-index: 3; }
 .shape-item {
   overflow: hidden; border: 1px solid #ffffff14;
 }
-.shape-item img { width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
+.shape-item img { width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
 .shape-round { border-radius: 18px; }
 .shape-circle { border-radius: 50%; }
 .shape-pill { border-radius: 999px; }
@@ -314,7 +321,7 @@ body:not(.is-admin) .tile { z-index: 3; }
 }
 .file-card .file-preview { position: absolute; inset: 0; z-index: 0; }
 .file-card .file-preview img, .file-card .file-preview video {
-  width: 100%; height: 100%; object-fit: cover; pointer-events: none;
+  width: 100%; height: 100%; object-fit: contain; background: #0a0a0a; pointer-events: none;
 }
 .file-wave {
   position: absolute; inset: 28% 12% 38%;
@@ -583,7 +590,6 @@ body.is-admin [contenteditable="true"] { outline: 1px dashed #444; }
   border-color: var(--item-border) !important;
 }
 .btn-item { color: var(--item-text) !important; }
-.hero-layer.cta.theme-follow-surface { background-color: var(--item-surface) !important; }
 .file-card, .file-card * {
   color: var(--item-text) !important;
 }
@@ -596,7 +602,7 @@ body.is-admin [contenteditable="true"] { outline: 1px dashed #444; }
   color: var(--item-text) !important;
   border: 1px solid var(--item-border) !important;
 }
-.theme-follow-surface.btn-item, .hero-layer.cta.theme-follow-surface {
+.theme-follow-surface.btn-item {
   border: 1px solid var(--item-border);
 }
 .kill {

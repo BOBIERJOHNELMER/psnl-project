@@ -3,7 +3,7 @@ import {
   IDB_LOGO, putLogoFile, getLogoFile, delLogoFile,
   putMedia, getMedia, delMedia, resetHeroPlay, HERO_H, contentBottom, photoStyle,
   overlap, findSpot, go, isSolid, packOf, pushHits, forceAdminLogout
-} from './main.js?v=63';
+} from './main.js?v=64';
 
 let picked = new Set();
 let cropItem;
@@ -261,7 +261,7 @@ export function initAdmin() {
     bf.value = '';
     if (!file || !cropItem || !file.type.startsWith('image/')) return;
     cropItem.photo = cropItem.type === 'background' ? await compressPhoto(file) : await fileToData(file);
-    cropItem.zoom = 1.2;
+    cropItem.zoom = 1;
     cropItem.px = 50;
     cropItem.py = 50;
     saveLocal();
@@ -1220,6 +1220,13 @@ function editorColor(item, fallback, surface = false) {
   if (!followsTheme) return item.color || fallback;
   const light = document.body.classList.contains('theme-light');
   return surface ? (light ? '#ffffff' : '#000000') : (light ? '#000000' : '#ffffff');
+}
+
+function heroTextColor(item) {
+  const color = String(item.color || '').trim().toLowerCase();
+  const neutralColors = ['#fff', '#ffffff', '#000', '#000000', 'white', 'black', '#e8e8e8'];
+  if (color && !neutralColors.includes(color)) return item.color;
+  return document.body.classList.contains('theme-light') ? '#000000' : '#ffffff';
 }
 
 function fieldsHtml(item) {
@@ -2269,7 +2276,7 @@ function drawerLayer(item) {
     <input id="f-text" value="${attr(item.text)}">
     ${sizeFields(item, '%')}
     ${fontSizeFields(item, item.kind === 'cta' ? 28 : 42)}
-    ${colorFields(editorColor(item, '#ffffff'))}
+    ${colorFields(heroTextColor(item))}
     ${link}
     <div class="row">
       <button type="button" id="f-apply">Apply</button>

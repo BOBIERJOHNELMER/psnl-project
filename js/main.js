@@ -767,6 +767,7 @@ async function hero() {
     const layers = `<div class="hero-layers">${(h.layers || []).map(l => layerMarkup(l, h.id)).join('')}</div>`;
     el = el || document.createElement('section');
     el.className = 'hero';
+    el.classList.toggle('hero-empty', !src && !(h.layers || []).length);
     el.dataset.hero = h.id;
     el.dataset.src = h.src || '';
     el.dataset.type = h.type || 'image';
@@ -811,8 +812,7 @@ function layerMarkup(l, heroId) {
   const tag = l.kind === 'cta' && !isEditing() ? 'a' : 'div';
   const edit = isEditing() ? ' contenteditable="true"' : '';
   const ui = isEditing() ? `<i class="handle"></i><button type="button" class="kill" data-kill-layer="${l.id}">×</button>` : '';
-  const themeSurface = l.kind === 'cta' ? ' theme-follow-surface' : '';
-  return `<${tag} class="hero-layer ${l.kind || 'text'}${themeTextClass(l)}${themeSurface}" data-layer="${l.id}" data-hero="${esc(heroId || '')}" style="${style}"${href}>
+  return `<${tag} class="hero-layer ${l.kind || 'text'}${heroTextClass(l)}" data-layer="${l.id}" data-hero="${esc(heroId || '')}" style="${style}"${href}>
     <span${edit}${textStyle}>${esc(l.text)}</span>${ui}
   </${tag}>`;
 }
@@ -965,6 +965,10 @@ function fitMarqueeText(item, group) {
 }
 
 function place(i) {
+  if ((i.type === 'box' || i.type === 'shape') && i.photo && i.photoFitVersion !== 1) {
+    if (Number(i.zoom) === 1.2) i.zoom = 1;
+    i.photoFitVersion = 1;
+  }
   if (i.type === 'background') {
     if (!i.color) i.color = '#ffffff';
     if (i.photo == null) i.photo = '';
@@ -1030,6 +1034,13 @@ function themeTextClass(item, defaults = ['#fff', '#ffffff', '#000', '#000000', 
   return isThemeDefaultColor(item, defaults) ? ' theme-follow-text' : '';
 }
 
+function heroTextClass(layer) {
+  const color = String(layer.color || '#fff').trim().toLowerCase();
+  return ['#fff', '#ffffff', '#000', '#000000', 'white', 'black', '#e8e8e8'].includes(color)
+    ? ' theme-follow-text'
+    : '';
+}
+
 function themeSurfaceClass(item, defaults = ['#fff', '#ffffff', '#000', '#000000']) {
   return isThemeDefaultColor(item, defaults) ? ' theme-follow-surface' : '';
 }
@@ -1041,8 +1052,11 @@ function chrome(i) {
 
 export function photoStyle(i) {
   const z = Math.max(1, Number(i.zoom) || 1);
-  const x = i.px == null ? 50 : Number(i.px);
-  const y = i.py == null ? 50 : Number(i.py);
+  const panRange = (z - 1) * 50;
+  const rawX = i.px == null ? 50 : Number(i.px);
+  const rawY = i.py == null ? 50 : Number(i.py);
+  const x = Math.max(50 - panRange, Math.min(50 + panRange, Number.isFinite(rawX) ? rawX : 50));
+  const y = Math.max(50 - panRange, Math.min(50 + panRange, Number.isFinite(rawY) ? rawY : 50));
   return `width:${z * 100}%;height:${z * 100}%;max-width:none;left:${x}%;top:${y}%;transform:translate(-50%,-50%)`;
 }
 
@@ -1532,7 +1546,7 @@ load().then(async () => {
     }
   }
   try {
-    const { initAdmin } = await import('./admin.js?v=63');
+    const { initAdmin } = await import('./admin.js?v=64');
     initAdmin();
   } catch (err) {
     console.error(err);
