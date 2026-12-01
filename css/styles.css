@@ -240,9 +240,7 @@ body.is-admin .hero { outline: 1px dashed #fff3; outline-offset: -8px; }
 @keyframes marquee-right { from { transform: translateX(-50%); } to { transform: translateX(0); } }
 @keyframes marquee-up { from { transform: translateY(0); } to { transform: translateY(-50%); } }
 @keyframes marquee-down { from { transform: translateY(-50%); } to { transform: translateY(0); } }
-@media (prefers-reduced-motion: reduce) {
-  .marquee-track { animation: none !important; }
-}
+
 body:not(.is-admin) .tile { z-index: 3; }
 .box { display: block; border: 1px solid var(--line); overflow: hidden; }
 .box img, .shape-item img {
