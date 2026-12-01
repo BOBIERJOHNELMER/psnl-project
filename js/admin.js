@@ -3,7 +3,7 @@ import {
   IDB_LOGO, putLogoFile, getLogoFile, delLogoFile,
   putMedia, getMedia, delMedia, resetHeroPlay, HERO_H, contentBottom, photoStyle,
   overlap, findSpot, go, isSolid, packOf, pushHits, forceAdminLogout
-} from './main.js?v=58';
+} from './main.js?v=61';
 
 let picked = new Set();
 let cropItem;
@@ -143,6 +143,7 @@ export function initAdmin() {
 
   document.addEventListener('click', e => {
     if (!isEditing()) return;
+    if (hitPath(e, '.admin-bar, .sel-bar, .drawer, .drawer-resizer, .modal, .hero-tools, .handle')) return;
     if (Date.now() < skipClickUntil) {
       e.preventDefault();
       e.stopPropagation();
@@ -160,7 +161,6 @@ export function initAdmin() {
       removeThing(kill.dataset.kill, kill.dataset.killLayer);
       return;
     }
-    if (hitPath(e, '.admin-bar, .sel-bar, .drawer, .drawer-resizer, .modal, .hero-tools, .handle')) return;
     if (imageEdit && !e.target.closest('.img-edit')) {
       endImageCrop();
       return;
@@ -1190,38 +1190,58 @@ function itemHeading(item, i) {
   return name ? `${typeLabel(item)} ${n} — ${name}` : `${typeLabel(item)} ${n}`;
 }
 
+function settingOption(title, contents) {
+  return contents
+    ? `<details class="drawer-option" data-setting-option><summary>${title}</summary><div class="drawer-option-content">${contents}</div></details>`
+    : '';
+}
+
+function bindSettingOptions(root) {
+  const options = [...(root?.querySelectorAll('[data-setting-option]') || [])];
+  options.forEach(option => {
+    option.addEventListener('toggle', () => {
+      if (!option.open) return;
+      options.forEach(other => {
+        if (other !== option) other.open = false;
+      });
+    });
+  });
+}
+
 function fieldsHtml(item) {
   if (item.type === 'background') {
     return `
-      ${colorFields(item.color || '#ffffff')}
-      <label>Background image</label>
-      <div class="nav-logo-preview">${item.photo ? '<span>Image ready</span>' : '<span>Full-page color background</span>'}</div>
-      <div class="row">
-        <button type="button" data-f="imp">Import image</button>
-        <button type="button" class="ghost" data-f="rm">Remove image</button>
-      </div>
-      <label>Top inset (vh)</label>
-      <input data-f="topInset" type="number" min="0" max="100" step="1" value="${Number(item.topInset) || 0}">
-      <label>Right inset (%)</label>
-      <input data-f="rightInset" type="number" min="0" max="50" step="1" value="${Number(item.rightInset) || 0}">
-      <label>Bottom inset (vh)</label>
-      <input data-f="bottomInset" type="number" min="0" max="100" step="1" value="${Number(item.bottomInset) || 0}">
-      <label>Left inset (%)</label>
-      <input data-f="leftInset" type="number" min="0" max="50" step="1" value="${Number(item.leftInset) || 0}">`;
+      ${settingOption('Color', colorFields(item.color || '#ffffff'))}
+      ${settingOption('Image', `
+        <div class="nav-logo-preview">${item.photo ? '<span>Image ready</span>' : '<span>No background image</span>'}</div>
+        <div class="row">
+          <button type="button" data-f="imp">Import image</button>
+          <button type="button" class="ghost" data-f="rm">Remove image</button>
+        </div>`)}
+      ${settingOption('Page edges', `
+        <label>Top inset (vh)</label>
+        <input data-f="topInset" type="number" min="0" max="100" step="1" value="${Number(item.topInset) || 0}">
+        <label>Right inset (%)</label>
+        <input data-f="rightInset" type="number" min="0" max="50" step="1" value="${Number(item.rightInset) || 0}">
+        <label>Bottom inset (vh)</label>
+        <input data-f="bottomInset" type="number" min="0" max="100" step="1" value="${Number(item.bottomInset) || 0}">
+        <label>Left inset (%)</label>
+        <input data-f="leftInset" type="number" min="0" max="50" step="1" value="${Number(item.leftInset) || 0}">`)}`;
   }
   if (item.type === 'marquee') return '<p class="err" style="color:var(--muted)">Open this marquee individually to edit its contents.</p>';
   if (item.type === 'file') {
     const has = !!item.fileId;
     return `
-      <label>Title</label>
-      <input data-f="text" value="${attr(item.title || '')}" placeholder="Press kit, resume, lookbook">
-      ${sizeFields(item)}
-      <label>File</label>
-      <div class="nav-logo-preview">${has ? `<span>${attr(item.fileName || 'File ready')} · saved</span>` : '<span>No file yet</span>'}</div>
-      <div class="row">
-        <button type="button" data-f="imp">Import</button>
-        <button type="button" class="ghost" data-f="rm">Remove</button>
-      </div>`;
+      ${settingOption('Title', `
+        <label>Title</label>
+        <input data-f="text" value="${attr(item.title || '')}" placeholder="Press kit, resume, lookbook">`)}
+      ${settingOption('Size', sizeFields(item))}
+      ${settingOption('File', `
+        <div class="nav-logo-preview">${has ? `<span>${attr(item.fileName || 'File ready')} · saved</span>` : '<span>No file yet</span>'}</div>
+        <div class="row">
+          <button type="button" data-f="imp">Import</button>
+          <button type="button" class="ghost" data-f="rm">Remove</button>
+        </div>`)}`;
   }
   const colorVal = item.color || (item.type === 'button' || item.type === 'shape' ? '#e3292e' : item.type === 'text' ? '#ffffff' : '#141414');
   const photo = (item.type === 'box' || item.type === 'shape') ? `
@@ -1253,14 +1273,14 @@ function fieldsHtml(item) {
   const fontSize = item.type === 'text' || item.type === 'button'
     ? fontSizeFields(item, item.type === 'button' ? 28 : 32)
     : '';
-  return `
-    ${name}
-    ${sizeFields(item)}
-    ${fontSize}
-    ${shapePick}
-    ${colorFields(colorVal)}
-    ${photo}
-    ${link}`;
+  const content = settingOption('Content', name);
+  const size = settingOption('Size', sizeFields(item));
+  const typography = settingOption('Typography', fontSize);
+  const shapeOption = settingOption('Shape', shapePick);
+  const colorOption = settingOption('Color', colorFields(colorVal));
+  const image = settingOption('Image', photo);
+  const linkOption = settingOption('Link', link);
+  return `${content}${size}${typography}${shapeOption}${colorOption}${image}${linkOption}`;
 }
 
 function applyFields(item, root) {
@@ -1295,6 +1315,7 @@ function applyFields(item, root) {
 }
 
 function bindFields(item, root) {
+  bindSettingOptions(root);
   bindColor(item, field(root, 'color'), root);
   if (item.type !== 'background') {
     bindFontSize(item, root);
@@ -1417,54 +1438,60 @@ function drawerMarquee(item) {
   const entries = Array.isArray(item.entries) ? item.entries : [];
   d.innerHTML = `
     <h3>Marquee</h3>
-    <p class="err" style="color:var(--muted)">Paste an image URL, or choose Upload to select a file from your computer.</p>
-    ${entries.map((entry, index) => `
-      <div class="marquee-entry" data-entry-index="${index}">
-        <select data-entry-type aria-label="Marquee item type">
-          <option value="text"${entry.type === 'image' ? '' : ' selected'}>Text</option>
-          <option value="image"${entry.type === 'image' ? ' selected' : ''}>Image</option>
-        </select>
-        <input data-entry-value value="${attr(entry.value || '')}" placeholder="${entry.type === 'image' ? 'Image URL' : 'Text'}" aria-label="${entry.type === 'image' ? 'Image URL' : 'Marquee text'}">
-        ${entry.type === 'image' ? `<button type="button" class="ghost" data-marquee-upload-entry="${index}">Upload</button>` : '<span aria-hidden="true"></span>'}
-        <button type="button" class="ghost" data-marquee-remove="${index}" aria-label="Remove item">×</button>
-      </div>`).join('')}
-    <div class="row">
-      <button type="button" data-marquee-add-text>Add text</button>
-      <button type="button" data-marquee-add-image-url>Add image URL</button>
-      <button type="button" data-marquee-upload>Upload image</button>
-    </div>
-    <label class="check"><input data-f="fullWidth" type="checkbox"${item.fullWidth ? ' checked' : ''}>Full width (edge to edge)</label>
-    <label class="check"><input data-f="fadeEdges" type="checkbox"${item.fadeEdges === false ? '' : ' checked'}>Fade marquee edges</label>
-    <label class="check"><input data-f="hoverEffect" type="checkbox"${item.hoverEffect ? ' checked' : ''}>Lift and enlarge on hover</label>
-    ${sizeFields({ ...item, w: item.fullWidth ? 100 : item.w })}
-    <label>Direction</label>
-    <select data-f="direction">
-      ${[['left-to-right', 'Left to right'], ['right-to-left', 'Right to left'], ['up-to-down', 'Up to down'], ['down-to-up', 'Down to up']].map(([value, name]) =>
-        `<option value="${value}"${(item.direction || 'left-to-right') === value ? ' selected' : ''}>${name}</option>`
-      ).join('')}
-    </select>
-    <label>Speed <output data-f="durationLabel">${clamp(Number(item.duration) || 24, 4, 120)}s</output></label>
-    <input data-f="duration" type="range" min="4" max="120" step="1" value="${clamp(Number(item.duration) || 24, 4, 120)}">
-    <label>Text size <output data-f="fontSizeLabel">${clamp(Number(item.fontSize) || 42, 10, 100)}%</output></label>
-    <input data-f="fontSize" type="range" min="10" max="100" step="1" value="${clamp(Number(item.fontSize) || 42, 10, 100)}">
-    <label>Text weight</label>
-    <select data-f="fontWeight">
-      ${[300, 400, 500, 600, 700, 800, 900].map(weight =>
-        `<option value="${weight}"${Number(item.fontWeight) === weight || (!item.fontWeight && weight === 600) ? ' selected' : ''}>${weight}</option>`
-      ).join('')}
-    </select>
-    <label>Effect</label>
-    <select data-f="effect">
-      ${[['none', 'None'], ['drop', 'Drop shadow'], ['glow', 'Glow'], ['echo', 'Echo']].map(([value, name]) =>
-        `<option value="${value}"${(item.effect || 'none') === value ? ' selected' : ''}>${name}</option>`
-      ).join('')}
-    </select>
-    <label>Text color</label>
-    <input data-f="color" type="color" value="${attr(item.color || '#ffffff')}">
+    ${settingOption('Items', `
+      <p class="err" style="color:var(--muted)">Paste an image URL, or choose Upload to select a file from your computer.</p>
+      ${entries.map((entry, index) => `
+        <div class="marquee-entry" data-entry-index="${index}">
+          <select data-entry-type aria-label="Marquee item type">
+            <option value="text"${entry.type === 'image' ? '' : ' selected'}>Text</option>
+            <option value="image"${entry.type === 'image' ? ' selected' : ''}>Image</option>
+          </select>
+          <input data-entry-value value="${attr(entry.value || '')}" placeholder="${entry.type === 'image' ? 'Image URL' : 'Text'}" aria-label="${entry.type === 'image' ? 'Image URL' : 'Marquee text'}">
+          ${entry.type === 'image' ? `<button type="button" class="ghost" data-marquee-upload-entry="${index}">Upload</button>` : '<span aria-hidden="true"></span>'}
+          <button type="button" class="ghost" data-marquee-remove="${index}" aria-label="Remove item">×</button>
+        </div>`).join('')}
+      <div class="row">
+        <button type="button" data-marquee-add-text>Add text</button>
+        <button type="button" data-marquee-add-image-url>Add image URL</button>
+        <button type="button" data-marquee-upload>Upload image</button>
+      </div>`)}
+    ${settingOption('Layout', `
+      <label class="check"><input data-f="fullWidth" type="checkbox"${item.fullWidth ? ' checked' : ''}>Full width (edge to edge)</label>
+      ${sizeFields({ ...item, w: item.fullWidth ? 100 : item.w })}
+      <label>Direction</label>
+      <select data-f="direction">
+        ${[['left-to-right', 'Left to right'], ['right-to-left', 'Right to left'], ['up-to-down', 'Up to down'], ['down-to-up', 'Down to up']].map(([value, name]) =>
+          `<option value="${value}"${(item.direction || 'left-to-right') === value ? ' selected' : ''}>${name}</option>`
+        ).join('')}
+      </select>
+      <label class="check"><input data-f="fadeEdges" type="checkbox"${item.fadeEdges === false ? '' : ' checked'}>Fade marquee edges</label>
+      <label class="check"><input data-f="hoverEffect" type="checkbox"${item.hoverEffect ? ' checked' : ''}>Lift and enlarge on hover</label>`)}
+    ${settingOption('Speed', `
+      <label>Speed <output data-f="durationLabel">${clamp(Number(item.duration) || 24, 4, 120)}s</output></label>
+      <input data-f="duration" type="range" min="4" max="120" step="1" value="${clamp(Number(item.duration) || 24, 4, 120)}">`)}
+    ${settingOption('Text style', `
+      <label>Text size <output data-f="fontSizeLabel">${clamp(Number(item.fontSize) || 42, 10, 100)}%</output></label>
+      <input data-f="fontSize" type="range" min="10" max="100" step="1" value="${clamp(Number(item.fontSize) || 42, 10, 100)}">
+      <label>Text weight</label>
+      <select data-f="fontWeight">
+        ${[300, 400, 500, 600, 700, 800, 900].map(weight =>
+          `<option value="${weight}"${Number(item.fontWeight) === weight || (!item.fontWeight && weight === 600) ? ' selected' : ''}>${weight}</option>`
+        ).join('')}
+      </select>
+      <label>Text color</label>
+      <input data-f="color" type="color" value="${attr(item.color || '#ffffff')}">`)}
+    ${settingOption('Effect', `
+      <label>Effect</label>
+      <select data-f="effect">
+        ${[['none', 'None'], ['drop', 'Drop shadow'], ['glow', 'Glow'], ['echo', 'Echo']].map(([value, name]) =>
+          `<option value="${value}"${(item.effect || 'none') === value ? ' selected' : ''}>${name}</option>`
+        ).join('')}
+      </select>`)}
     <div class="row">
       <button type="button" data-f="apply">Apply</button>
       <button type="button" class="ghost" data-f="del">Delete</button>
     </div>`;
+  bindSettingOptions(d);
   d.querySelectorAll('[data-marquee-remove]').forEach(button => {
     button.onclick = () => {
       applyMarqueeFields(item, d);
@@ -1534,20 +1561,22 @@ function drawerFile(item) {
   const has = !!item.fileId;
   d.innerHTML = `
     <h3>File</h3>
-    <label>Title</label>
-    <input id="f-text" value="${attr(item.title || '')}" placeholder="Press kit, resume, lookbook">
-    <label>File</label>
-    <div class="nav-logo-preview">${has ? `<span>${attr(item.fileName || 'File ready')} · saved</span>` : '<span>No file yet</span>'}</div>
-    <div class="row">
-      <button type="button" id="f-imp">Import</button>
-      <button type="button" class="ghost" id="f-rm">Remove</button>
-    </div>
-    ${sizeFields(item)}
-    <p class="err" style="color:var(--muted)">Viewers can open this file on the page and download it. Import PDF, photo, video, or any other file.</p>
+    ${settingOption('Title', `
+      <label>Title</label>
+      <input id="f-text" value="${attr(item.title || '')}" placeholder="Press kit, resume, lookbook">`)}
+    ${settingOption('Size', sizeFields(item))}
+    ${settingOption('File', `
+      <div class="nav-logo-preview">${has ? `<span>${attr(item.fileName || 'File ready')} · saved</span>` : '<span>No file yet</span>'}</div>
+      <div class="row">
+        <button type="button" id="f-imp">Import</button>
+        <button type="button" class="ghost" id="f-rm">Remove</button>
+      </div>
+      <p class="err" style="color:var(--muted)">Viewers can open this file on the page and download it. Import PDF, photo, video, or any other file.</p>`)}
     <div class="row">
       <button type="button" id="f-apply">Apply</button>
       <button type="button" class="ghost" id="f-del">Delete</button>
     </div>`;
+  bindSettingOptions(d);
   d.querySelector('#f-imp').onclick = e => {
     e.preventDefault();
     e.stopPropagation();
