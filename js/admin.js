@@ -3,7 +3,7 @@ import {
   IDB_LOGO, putLogoFile, getLogoFile, delLogoFile,
   putMedia, getMedia, delMedia, resetHeroPlay, HERO_H, contentBottom, photoStyle,
   overlap, findSpot, go, isSolid, packOf, pushHits, forceAdminLogout
-} from './main.js?v=43';
+} from './main.js?v=57';
 
 let picked = new Set();
 let cropItem;
@@ -146,8 +146,10 @@ export function initAdmin() {
     if (Date.now() < skipClickUntil) {
       e.preventDefault();
       e.stopPropagation();
-      const hit = e.target.closest('.box, .free-text, .btn-item, .file-card, .shape-item');
+      const hit = e.target.closest('.box, .free-text, .btn-item, .file-card, .shape-item, .marquee-item');
       if (hit?.dataset.id && !picked.has(hit.dataset.id)) choose(hit.dataset.id, addKey(e));
+      const item = hit?.dataset.id && pageData().items.find(i => i.id === hit.dataset.id);
+      if (item?.type === 'marquee') drawerMarquee(item);
       skipClickUntil = 0;
       return;
     }
@@ -169,11 +171,13 @@ export function initAdmin() {
       drawerNav(e.target.closest('[data-nav]')?.dataset.nav);
       return;
     }
-    const hit = e.target.closest('.box, .free-text, .btn-item, .file-card, .shape-item');
+    const hit = e.target.closest('.box, .free-text, .btn-item, .file-card, .shape-item, .marquee-item');
     if (hit) {
       if (e.target.closest('.file-actions')) return;
       e.preventDefault();
       choose(hit.dataset.id, addKey(e));
+      const item = pageData().items.find(i => i.id === hit.dataset.id);
+      if (item?.type === 'marquee') drawerMarquee(item);
       return;
     }
     if (e.target.closest('.hero-layer')) return;
@@ -284,6 +288,25 @@ export function initAdmin() {
     pf.value = '';
     if (files.length) await importStorePhotos(files);
   };
+  const mf = $('marquee-file');
+  if (mf) mf.onchange = async () => {
+    const files = [...(mf.files || [])].filter(file => file.type.startsWith('image/'));
+    const item = pageData().items.find(i => i.id === mf.dataset.item);
+    const entryIndex = mf.dataset.entryIndex;
+    mf.value = '';
+    mf.dataset.item = '';
+    mf.dataset.entryIndex = '';
+    if (!files.length || !item) return;
+    const entries = [];
+    for (const file of files) entries.push({ type: 'image', value: await compressPhoto(file) });
+    if (entryIndex !== '' && item.entries[Number(entryIndex)]) {
+      item.entries[Number(entryIndex)] = entries.shift();
+    }
+    item.entries.push(...entries);
+    saveLocal();
+    await render();
+    drawerMarquee(item);
+  };
   const wf = $('widget-file');
   if (wf) wf.onchange = async () => {
     const file = wf.files[0];
@@ -330,7 +353,7 @@ export function initAdmin() {
       panImage(e, imageEdit.item, cropBox);
       return;
     }
-    const hit = e.target.closest('.box, .free-text, .btn-item, .file-card, .shape-item');
+    const hit = e.target.closest('.box, .free-text, .btn-item, .file-card, .shape-item, .marquee-item');
     if (!hit) return;
     if (e.target.closest('.file-actions')) return;
     const item = pageData().items.find(i => i.id === hit.dataset.id);
@@ -677,6 +700,13 @@ async function drawerStore(tab) {
       <div class="row"><button type="button" id="store-photo-imp">Import photo</button></div>
       ${photoCards || '<p class="err">No photos yet</p>'}
       <label>Feature templates</label>
+      <div class="store-card tpl-card" data-tpl="marquee">
+        <i class="tpl-mark">MOVE</i>
+        <div class="meta">
+          <strong>Marquee</strong>
+          <span>Loop text or logos in any direction, with motion effects.</span>
+        </div>
+      </div>
       <div class="store-card tpl-card" data-tpl="photo">
         <i class="tpl-mark">PIC</i>
         <div class="meta">
@@ -773,12 +803,20 @@ async function drawerStore(tab) {
 function startTplDrag(e, kind) {
   e.preventDefault();
   const ghost = e.currentTarget;
+  const startX = e.clientX;
+  const startY = e.clientY;
+  let dragged = false;
   ghost.style.opacity = '0.5';
   listen(ev => {
+    if (Math.hypot(ev.clientX - startX, ev.clientY - startY) >= 6) dragged = true;
     ghost.style.outline = '1px dashed #e3292e';
   }, async ev => {
     ghost.style.opacity = '';
     ghost.style.outline = '';
+    if (!dragged) {
+      if (kind === 'marquee') addMarquee();
+      return;
+    }
     const drawer = $('drawer')?.getBoundingClientRect();
     if (drawer && ev.clientX >= drawer.left - 8) {
       drawerStore('template');
@@ -791,6 +829,11 @@ function startTplDrag(e, kind) {
       pendingPhotoDrop = { x: clamp(x, 0, 70), y: Math.max(0, y) };
       $('tpl-photo-file')?.click();
       drawerStore('template');
+      return;
+    }
+    if (kind === 'marquee') {
+      skipClickUntil = Date.now() + 600;
+      addMarquee(clamp(x, 0, 76), Math.max(0, y));
       return;
     }
     const item = kind === 'file' ? {
@@ -825,6 +868,40 @@ function startTplDrag(e, kind) {
     await render();
     drawerStore('template');
     choose(item.id, false);
+  });
+}
+
+function addMarquee(x, y) {
+  const items = pageData().items;
+  const count = items.filter(item => item.type !== 'section').length;
+  const underHero = getHeroes().filter(hero => hero.on !== false).length * 80 || 8;
+  const item = {
+    id: uid(),
+    type: 'marquee',
+    x: x == null ? 0 : x,
+    y: y == null ? underHero + (count % 4) * 5 : y,
+    w: 100,
+    h: 12,
+    entries: [{ type: 'text', value: 'Your brand' }],
+    direction: 'left-to-right',
+    duration: 24,
+    fontSize: 42,
+    fontWeight: 600,
+    effect: 'none',
+    color: '#ffffff',
+    fullWidth: true,
+    fadeEdges: true,
+    hoverEffect: false
+  };
+  items.push(item);
+  findSpot(item, items);
+  saveLocal();
+  render().then(() => {
+    picked.clear();
+    picked.add(item.id);
+    paintSelection();
+    updateSelBar();
+    drawerMarquee(item);
   });
 }
 
@@ -978,7 +1055,7 @@ function relatedIds(id) {
 }
 
 function paintSelection() {
-  document.querySelectorAll('.box, .free-text, .btn-item, .file-card, .shape-item, .hero-layer').forEach(b => {
+  document.querySelectorAll('.box, .free-text, .btn-item, .file-card, .shape-item, .marquee-item, .hero-layer').forEach(b => {
     b.classList.toggle('selected', picked.has(b.dataset.id));
   });
 }
@@ -1074,6 +1151,7 @@ function typeLabel(item) {
   if (item.type === 'text') return 'Text';
   if (item.type === 'shape') return 'Shape';
   if (item.type === 'file') return 'File';
+  if (item.type === 'marquee') return 'Marquee';
   return 'Box';
 }
 
@@ -1084,6 +1162,7 @@ function itemHeading(item, i) {
 }
 
 function fieldsHtml(item) {
+  if (item.type === 'marquee') return '<p class="err" style="color:var(--muted)">Open this marquee individually to edit its contents.</p>';
   if (item.type === 'file') {
     const has = !!item.fileId;
     return `
@@ -1230,6 +1309,7 @@ function drawerGroup(items) {
 }
 
 function drawerItem(item) {
+  if (item.type === 'marquee') return drawerMarquee(item);
   if (item.type === 'file') return drawerFile(item);
   cropItem = item;
   const d = $('drawer');
@@ -1248,6 +1328,142 @@ function drawerItem(item) {
     saveLocal();
     render();
     choose(item.id, false);
+  };
+  field(d, 'del').onclick = () => removeThing(item.id);
+}
+
+function applyMarqueeFields(item, root) {
+  applySizeFields(item, root);
+  item.entries = [...root.querySelectorAll('.marquee-entry')].map(row => ({
+    type: row.querySelector('[data-entry-type]').value === 'image' ? 'image' : 'text',
+    value: row.querySelector('[data-entry-value]').value
+  }));
+  item.direction = field(root, 'direction').value;
+  item.duration = clamp(Number(field(root, 'duration').value) || 24, 4, 120);
+  item.fontSize = clamp(Number(field(root, 'fontSize').value) || 42, 10, 100);
+  item.fontWeight = clamp(Number(field(root, 'fontWeight').value) || 600, 300, 900);
+  item.effect = field(root, 'effect').value;
+  item.color = field(root, 'color').value || '#ffffff';
+  item.fullWidth = field(root, 'fullWidth').checked;
+  item.fadeEdges = field(root, 'fadeEdges').checked;
+  item.hoverEffect = field(root, 'hoverEffect').checked;
+  if (item.fullWidth) item.w = 100;
+}
+
+function drawerMarquee(item) {
+  keepDrawer();
+  const d = $('drawer');
+  if (!d) return;
+  d.hidden = false;
+  d.classList.add('is-open');
+  const entries = Array.isArray(item.entries) ? item.entries : [];
+  d.innerHTML = `
+    <h3>Marquee</h3>
+    <p class="err" style="color:var(--muted)">Paste an image URL, or choose Upload to select a file from your computer.</p>
+    ${entries.map((entry, index) => `
+      <div class="marquee-entry" data-entry-index="${index}">
+        <select data-entry-type aria-label="Marquee item type">
+          <option value="text"${entry.type === 'image' ? '' : ' selected'}>Text</option>
+          <option value="image"${entry.type === 'image' ? ' selected' : ''}>Image</option>
+        </select>
+        <input data-entry-value value="${attr(entry.value || '')}" placeholder="${entry.type === 'image' ? 'Image URL' : 'Text'}" aria-label="${entry.type === 'image' ? 'Image URL' : 'Marquee text'}">
+        ${entry.type === 'image' ? `<button type="button" class="ghost" data-marquee-upload-entry="${index}">Upload</button>` : '<span aria-hidden="true"></span>'}
+        <button type="button" class="ghost" data-marquee-remove="${index}" aria-label="Remove item">×</button>
+      </div>`).join('')}
+    <div class="row">
+      <button type="button" data-marquee-add-text>Add text</button>
+      <button type="button" data-marquee-add-image-url>Add image URL</button>
+      <button type="button" data-marquee-upload>Upload image</button>
+    </div>
+    <label class="check"><input data-f="fullWidth" type="checkbox"${item.fullWidth ? ' checked' : ''}>Full width (edge to edge)</label>
+    <label class="check"><input data-f="fadeEdges" type="checkbox"${item.fadeEdges === false ? '' : ' checked'}>Fade marquee edges</label>
+    <label class="check"><input data-f="hoverEffect" type="checkbox"${item.hoverEffect ? ' checked' : ''}>Lift and enlarge on hover</label>
+    ${sizeFields({ ...item, w: item.fullWidth ? 100 : item.w })}
+    <label>Direction</label>
+    <select data-f="direction">
+      ${[['left-to-right', 'Left to right'], ['right-to-left', 'Right to left'], ['up-to-down', 'Up to down'], ['down-to-up', 'Down to up']].map(([value, name]) =>
+        `<option value="${value}"${(item.direction || 'left-to-right') === value ? ' selected' : ''}>${name}</option>`
+      ).join('')}
+    </select>
+    <label>Speed <output data-f="durationLabel">${clamp(Number(item.duration) || 24, 4, 120)}s</output></label>
+    <input data-f="duration" type="range" min="4" max="120" step="1" value="${clamp(Number(item.duration) || 24, 4, 120)}">
+    <label>Text size <output data-f="fontSizeLabel">${clamp(Number(item.fontSize) || 42, 10, 100)}%</output></label>
+    <input data-f="fontSize" type="range" min="10" max="100" step="1" value="${clamp(Number(item.fontSize) || 42, 10, 100)}">
+    <label>Text weight</label>
+    <select data-f="fontWeight">
+      ${[300, 400, 500, 600, 700, 800, 900].map(weight =>
+        `<option value="${weight}"${Number(item.fontWeight) === weight || (!item.fontWeight && weight === 600) ? ' selected' : ''}>${weight}</option>`
+      ).join('')}
+    </select>
+    <label>Effect</label>
+    <select data-f="effect">
+      ${[['none', 'None'], ['drop', 'Drop shadow'], ['glow', 'Glow'], ['echo', 'Echo']].map(([value, name]) =>
+        `<option value="${value}"${(item.effect || 'none') === value ? ' selected' : ''}>${name}</option>`
+      ).join('')}
+    </select>
+    <label>Text color</label>
+    <input data-f="color" type="color" value="${attr(item.color || '#ffffff')}">
+    <div class="row">
+      <button type="button" data-f="apply">Apply</button>
+      <button type="button" class="ghost" data-f="del">Delete</button>
+    </div>`;
+  d.querySelectorAll('[data-marquee-remove]').forEach(button => {
+    button.onclick = () => {
+      applyMarqueeFields(item, d);
+      item.entries.splice(Number(button.dataset.marqueeRemove), 1);
+      saveLocal();
+      drawerMarquee(item);
+    };
+  });
+  d.querySelector('[data-marquee-add-text]').onclick = () => {
+    applyMarqueeFields(item, d);
+    item.entries.push({ type: 'text', value: '' });
+    saveLocal();
+    drawerMarquee(item);
+  };
+  d.querySelector('[data-marquee-add-image-url]').onclick = () => {
+    applyMarqueeFields(item, d);
+    item.entries.push({ type: 'image', value: '' });
+    saveLocal();
+    drawerMarquee(item);
+  };
+  const chooseImage = entryIndex => {
+    applyMarqueeFields(item, d);
+    saveLocal();
+    const input = $('marquee-file');
+    input.dataset.item = item.id;
+    input.dataset.entryIndex = entryIndex == null ? '' : String(entryIndex);
+    input.click();
+  };
+  d.querySelector('[data-marquee-upload]').onclick = () => chooseImage();
+  d.querySelectorAll('[data-marquee-upload-entry]').forEach(button => {
+    button.onclick = () => chooseImage(Number(button.dataset.marqueeUploadEntry));
+  });
+  d.querySelectorAll('[data-entry-type]').forEach(select => {
+    select.onchange = () => {
+      applyMarqueeFields(item, d);
+      saveLocal();
+      drawerMarquee(item);
+    };
+  });
+  const widthField = field(d, 'width');
+  const fullWidthField = field(d, 'fullWidth');
+  widthField.disabled = fullWidthField.checked;
+  fullWidthField.onchange = () => {
+    widthField.disabled = fullWidthField.checked;
+    if (fullWidthField.checked) widthField.value = '100';
+  };
+  field(d, 'duration').addEventListener('input', e => {
+    d.querySelector('[data-f="durationLabel"]').textContent = `${e.target.value}s`;
+  });
+  field(d, 'fontSize').addEventListener('input', e => {
+    d.querySelector('[data-f="fontSizeLabel"]').textContent = `${e.target.value}%`;
+  });
+  field(d, 'apply').onclick = async () => {
+    applyMarqueeFields(item, d);
+    saveLocal();
+    await render();
+    drawerMarquee(item);
   };
   field(d, 'del').onclick = () => removeThing(item.id);
 }
@@ -1807,7 +2023,7 @@ function findLayer(id) {
 
 function selectLayer(id) {
   picked.clear();
-  document.querySelectorAll('.box, .free-text, .btn-item, .shape-item, .file-card').forEach(b => b.classList.remove('selected'));
+  document.querySelectorAll('.box, .free-text, .btn-item, .shape-item, .file-card, .marquee-item').forEach(b => b.classList.remove('selected'));
   document.querySelectorAll('.hero-layer').forEach(b => b.classList.toggle('selected', b.dataset.layer === id));
   const found = findLayer(id);
   if (found) drawerLayer(found.layer);
@@ -2256,6 +2472,18 @@ function resizeItem(e, el, item, stage) {
   e.preventDefault();
   e.stopPropagation();
   const rect = el.getBoundingClientRect();
+  if (item.type === 'marquee' && item.fullWidth) {
+    item.fullWidth = false;
+    el.classList.remove('edge-to-edge');
+    el.style.removeProperty('--marquee-left');
+    el.style.removeProperty('--marquee-width');
+    const parent = el.offsetParent;
+    if (parent) {
+      const parentRect = parent.getBoundingClientRect();
+      el.style.left = `${rect.left - parentRect.left - parent.clientLeft}px`;
+    }
+    el.style.width = `${rect.width}px`;
+  }
   const sx = e.clientX;
   const sy = e.clientY;
   const minW = 36;
@@ -2266,6 +2494,7 @@ function resizeItem(e, el, item, stage) {
     const hpx = Math.max(minH, rect.height + (ev.clientY - sy));
     el.style.width = `${wpx}px`;
     el.style.height = `${hpx}px`;
+    if (item.type === 'marquee') window.dispatchEvent(new Event('marquee:resize'));
   }, async ev => {
     skipClickUntil = Date.now() + 500;
     const wpx = Math.max(minW, rect.width + (ev.clientX - sx));

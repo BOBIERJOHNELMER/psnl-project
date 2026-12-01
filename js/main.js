@@ -8,6 +8,8 @@ let page = 'home';
 let stayFrozen = false;
 let blobUrl = '';
 let logoBlobUrl = '';
+let marqueeResizeBound = false;
+let marqueeFillFrame = 0;
 const fileUrls = new Map();
 const heroUrls = new Map();
 
@@ -32,7 +34,7 @@ function sessionStale(live) {
   return !!(livePass && myPass && livePass !== myPass);
 }
 export const isTile = i => i.type === 'box' || i.type === 'button' || i.type === 'shape';
-export const isSolid = i => i && (i.type === 'box' || i.type === 'button' || i.type === 'file' || i.type === 'shape');
+export const isSolid = i => i && (i.type === 'box' || i.type === 'button' || i.type === 'file' || i.type === 'shape' || i.type === 'marquee');
 export const isCanvas = i => isSolid(i) || i?.type === 'text';
 
 const GAP = 1.2;
@@ -433,6 +435,18 @@ async function publishHostedFiles(payload) {
           item.photo = '';
         }
       }
+      if (item.type === 'marquee') {
+        for (const entry of item.entries || []) {
+          if (entry.type !== 'image' || !String(entry.value || '').startsWith('data:')) continue;
+          try {
+            const file = dataUrlToFile(entry.value, item.id + '-logo.jpg');
+            const url = await uploadLiveFile(`psnl/marquee/${item.id}-${(item.entries || []).indexOf(entry)}.jpg`, file, password);
+            if (url) entry.value = url;
+          } catch {
+            entry.value = '';
+          }
+        }
+      }
     }
   }
   if (payload.brand?.logo && String(payload.brand.logo).startsWith('data:')) {
@@ -461,6 +475,11 @@ export async function publishLive() {
   Object.values(payload.pages || {}).forEach(p => {
     (p.items || []).forEach(i => {
       if (typeof i.photo === 'string' && i.photo.startsWith('data:')) i.photo = '';
+      if (i.type === 'marquee') {
+        (i.entries || []).forEach(entry => {
+          if (typeof entry.value === 'string' && entry.value.startsWith('data:')) entry.value = '';
+        });
+      }
     });
   });
   (payload.heroes || []).forEach(h => {
@@ -857,7 +876,7 @@ async function items() {
   const list = pageData().items;
   list.forEach(place);
   const flow = list.filter(i => i.type === 'section').map(itemMarkup).join('');
-  const canvas = list.filter(i => i.type === 'box' || i.type === 'text' || i.type === 'button' || i.type === 'file' || i.type === 'shape').map(itemMarkup).join('');
+  const canvas = list.filter(i => i.type === 'box' || i.type === 'text' || i.type === 'button' || i.type === 'file' || i.type === 'shape' || i.type === 'marquee').map(itemMarkup).join('');
   const bottom = Math.max(100, contentBottom() + 10, 100);
   app.className = 'page' + (page === 'home' ? ' home' : '');
   app.style.minHeight = page === 'home' ? `${bottom}vh` : '';
@@ -866,7 +885,80 @@ async function items() {
   app.innerHTML = `
     <div class="flow">${flow}</div>
     <div class="stage" id="stage" style="min-height:${bottom}vh">${canvas}</div>`;
+  fillMarquees(app);
   await hydrateFiles(list);
+}
+
+function fillMarquees(root) {
+  if (!root) return;
+  if (!marqueeResizeBound) {
+    window.addEventListener('resize', scheduleMarqueeFill);
+    window.addEventListener('marquee:resize', scheduleMarqueeFill);
+    marqueeResizeBound = true;
+  }
+  const viewportWidth = document.documentElement.clientWidth || window.innerWidth;
+  root.querySelectorAll('.marquee-item.edge-to-edge').forEach(item => {
+    const parent = item.offsetParent;
+    if (!parent || !viewportWidth) return;
+    const rect = parent.getBoundingClientRect();
+    item.style.setProperty('--marquee-left', `${-rect.left - parent.clientLeft}px`);
+    item.style.setProperty('--marquee-width', `${viewportWidth}px`);
+  });
+  const items = [...root.querySelectorAll('.marquee-item')];
+  items.forEach(item => {
+    const track = item.querySelector('.marquee-track');
+    const first = track?.children[0];
+    const second = track?.children[1];
+    if (!first || !second) return;
+    const vertical = track.dataset.direction === 'up-to-down' || track.dataset.direction === 'down-to-up';
+    const originals = [...first.children].filter(unit => unit.dataset.marqueeFillClone !== 'true');
+    first.querySelectorAll('[data-marquee-fill-clone]').forEach(unit => unit.remove());
+    fitMarqueeText(item, first);
+    const frame = vertical ? item.clientHeight : item.clientWidth;
+    const extent = () => vertical ? first.scrollHeight : first.scrollWidth;
+    let current = extent();
+    let passes = 0;
+    while (current < frame && originals.length && passes < 100) {
+      originals.forEach(unit => {
+        const clone = unit.cloneNode(true);
+        clone.dataset.marqueeFillClone = 'true';
+        first.appendChild(clone);
+      });
+      const next = extent();
+      if (next <= current) break;
+      current = next;
+      passes += 1;
+    }
+    second.innerHTML = first.innerHTML;
+    first.querySelectorAll('img').forEach(image => {
+      if (image.complete || image.dataset.marqueeFillBound) return;
+      image.dataset.marqueeFillBound = 'true';
+      image.addEventListener('load', () => fillMarquees(root), { once: true });
+    });
+  });
+}
+
+function scheduleMarqueeFill() {
+  if (marqueeFillFrame) return;
+  marqueeFillFrame = requestAnimationFrame(() => {
+    marqueeFillFrame = 0;
+    fillMarquees($('app'));
+  });
+}
+
+function fitMarqueeText(item, group) {
+  const maxWidth = Math.max(1, item.clientWidth * 0.8);
+  const maxHeight = Math.max(1, item.clientHeight * 0.8);
+  const baseFontSize = parseFloat(getComputedStyle(group).fontSize);
+  if (!Number.isFinite(baseFontSize) || baseFontSize <= 0) return;
+
+  group.querySelectorAll('.marquee-unit').forEach(unit => {
+    if (unit.querySelector('img')) return;
+    unit.style.removeProperty('font-size');
+    const rect = unit.getBoundingClientRect();
+    const scale = Math.min(1, maxWidth / Math.max(1, rect.width), maxHeight / Math.max(1, rect.height));
+    if (scale < 1) unit.style.fontSize = `${baseFontSize * scale}px`;
+  });
 }
 
 function place(i) {
@@ -892,6 +984,21 @@ function place(i) {
     if (i.h == null) i.h = 18;
     if (!i.shape) i.shape = 'rect';
     if (!i.color) i.color = '#e3292e';
+    return;
+  }
+  if (i.type === 'marquee') {
+    if (i.x == null) i.x = 8;
+    if (i.y == null) i.y = 12;
+    if (i.w == null) i.w = 56;
+    if (i.h == null) i.h = 12;
+    if (!Array.isArray(i.entries)) i.entries = [{ type: 'text', value: 'Your brand' }];
+    if (i.fullWidth == null) i.fullWidth = true;
+    if (i.fadeEdges == null) i.fadeEdges = true;
+    if (i.hoverEffect == null) i.hoverEffect = false;
+    if (i.fullWidth) {
+      i.x = 0;
+      i.w = 100;
+    }
     return;
   }
   migrateTile(i);
@@ -930,6 +1037,32 @@ function itemMarkup(i) {
       : '';
     return `<div class="free-text${grouped}" data-id="${i.id}" style="${style}">
       <span ${edit('body', i.id)}${textStyle}>${esc(i.body)}</span>${chrome(i)}
+    </div>`;
+  }
+  if (i.type === 'marquee') {
+    const entries = Array.isArray(i.entries) ? i.entries : [];
+    const content = entries.filter(entry => entry.type !== 'image' || entry.value).map(entry => entry.type === 'image'
+      ? `<span class="marquee-unit"><img alt="" src="${esc(entry.value || '')}"></span>`
+      : `<span class="marquee-unit">${esc(entry.value || '')}</span>`).join('');
+    const direction = ['left-to-right', 'right-to-left', 'up-to-down', 'down-to-up'].includes(i.direction)
+      ? i.direction
+      : 'left-to-right';
+    const effect = ['drop', 'glow', 'echo'].includes(i.effect) ? i.effect : '';
+    const vertical = direction === 'up-to-down' || direction === 'down-to-up';
+    const itemClasses = `${grouped}${effect ? ` effect-${effect}` : ''}${i.fullWidth ? ' edge-to-edge' : ''}${i.hoverEffect ? ' hover-items' : ''}`;
+    const fadeClass = i.fadeEdges === false ? '' : vertical ? ' fade-vertical' : ' fade-horizontal';
+    const fontSize = Math.max(10, Math.min(100, Number(i.fontSize) || 42));
+    const fontWeight = Math.max(300, Math.min(900, Number(i.fontWeight) || 600));
+    const duration = Math.max(4, Math.min(120, Number(i.duration) || 24));
+    const contentStyle = `color:${esc(i.color || '#ffffff')};--marquee-font-size:${fontSize}cqh;font-weight:${fontWeight}`;
+    return `<div class="tile marquee-item${itemClasses}" data-id="${i.id}" style="${itemStyle(i)};--marquee-duration:${duration}s;${contentStyle}">
+      <div class="marquee-window${fadeClass}">
+        <div class="marquee-track" data-direction="${direction}">
+          <div class="marquee-group">${content}</div>
+          <div class="marquee-group" aria-hidden="true">${content}</div>
+        </div>
+      </div>
+      ${chrome(i)}
     </div>`;
   }
   if (i.type === 'button') {
@@ -1360,7 +1493,7 @@ load().then(async () => {
     }
   }
   try {
-    const { initAdmin } = await import('./admin.js?v=49');
+    const { initAdmin } = await import('./admin.js?v=57');
     initAdmin();
   } catch (err) {
     console.error(err);
